@@ -5,7 +5,7 @@ project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_dir"
 
 umask 077
-mkdir -p data/photos data/site data/state secrets
+mkdir -p data/photos data/site data/state/diptych-cache secrets
 
 if [ ! -f .env ]; then
     cp .env.example .env
@@ -37,7 +37,7 @@ fi
 
 chmod 0750 data/photos
 chmod 0755 data/site
-chmod 0700 data/state secrets
+chmod 0700 data/state data/state/diptych-cache secrets
 
 printf '\nOpen this after FrameFeed starts:\n  http://YOUR-SERVER-IP:%s/%s/\n' \
     "$(sed -n 's/^FRAMEFEED_PORT=//p' .env | head -n 1)" \

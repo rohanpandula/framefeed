@@ -35,6 +35,9 @@ import requests
 from PIL import Image, ImageFilter, ImageOps
 from pillow_heif import register_heif_opener
 
+from .diptych import PAIRING_VERSION, DiptychPicker, record_diptych, render_diptych
+from .matte import white_matte_box
+
 register_heif_opener()
 
 LOG = logging.getLogger("framefeed")
@@ -127,6 +130,7 @@ class Config:
     min_crop_retained_fraction: float = 0.0
     min_face_retained_fraction: float = 0.0
     analysis_batch_size: int = 8
+    trim_white_matte: bool = False
 
     @classmethod
     def from_environment(cls) -> Config:
@@ -164,6 +168,7 @@ class Config:
             min_crop_retained_fraction=float(os.getenv("MIN_CROP_RETAINED_FRACTION", "0.0")),
             min_face_retained_fraction=float(os.getenv("MIN_FACE_CROP_RETAINED_FRACTION", "0.0")),
             analysis_batch_size=int(os.getenv("ANALYSIS_BATCH_SIZE", "8")),
+            trim_white_matte=os.getenv("FRAME_TRIM_WHITE_MATTE") == "1",
         )
 
     def validate(self) -> None:
@@ -860,42 +865,60 @@ def analysis_for_layout(analysis: dict[str, Any], config: Config) -> dict[str, A
     return adjusted
 
 
+def contain_with_blur(image: Image.Image, config: Config) -> Image.Image:
+    background = ImageOps.fit(
+        image,
+        (config.width, config.height),
+        method=Image.Resampling.LANCZOS,
+        centering=(0.5, 0.5),
+    ).filter(ImageFilter.GaussianBlur(config.blur_radius))
+    background = Image.blend(background, Image.new("RGB", background.size, "black"), 0.18)
+    foreground = ImageOps.contain(
+        image, (config.width, config.height), method=Image.Resampling.LANCZOS
+    )
+    left = (config.width - foreground.width) // 2
+    top = (config.height - foreground.height) // 2
+    background.paste(foreground, (left, top))
+    return background
+
+
 def render_contained_blur(source: Path, target: Path, config: Config) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
     with Image.open(source) as original:
         image = orient_image(original, config.rotation_degrees)
-        background = ImageOps.fit(
-            image,
-            (config.width, config.height),
-            method=Image.Resampling.LANCZOS,
-            centering=(0.5, 0.5),
-        ).filter(ImageFilter.GaussianBlur(config.blur_radius))
-        # Slightly dim the blur so the uncropped foreground reads as intentional.
-        background = Image.blend(background, Image.new("RGB", background.size, "black"), 0.18)
-        foreground = ImageOps.contain(
-            image,
-            (config.width, config.height),
-            method=Image.Resampling.LANCZOS,
-        )
-        left = (config.width - foreground.width) // 2
-        top = (config.height - foreground.height) // 2
-        background.paste(foreground, (left, top))
+    save_rendered_photo(contain_with_blur(image, config), target, config.jpeg_quality)
 
-        with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".jpg", delete=False) as handle:
-            temporary = Path(handle.name)
-        try:
-            background.save(
-                temporary,
-                format="JPEG",
-                quality=config.jpeg_quality,
-                optimize=True,
-                progressive=False,
-                subsampling=0,
-            )
-            os.chmod(temporary, 0o644)
-            temporary.replace(target)
-        finally:
-            temporary.unlink(missing_ok=True)
+
+def crop_after_matte(
+    image: Image.Image,
+    visible: tuple[int, int, int, int],
+    config: Config,
+    analysis: dict[str, Any] | None,
+) -> dict[str, Any]:
+    left, top, right, bottom = visible
+    width, height = right - left, bottom - top
+    faces = []
+    for face in (analysis or {}).get("faces", []):
+        box = face.get("box")
+        if not isinstance(box, list) or len(box) != 4:
+            continue
+        ratios = [
+            (box[0] * image.width - left) / width,
+            (box[1] * image.height - top) / height,
+            (box[2] * image.width - left) / width,
+            (box[3] * image.height - top) / height,
+        ]
+        faces.append({**face, "box": [min(1.0, max(0.0, value)) for value in ratios]})
+    minimum = config.min_crop_retained_fraction if analysis is not None else 0.9
+    return calculate_face_safe_crop(
+        width,
+        height,
+        faces,
+        config.width,
+        config.height,
+        config.face_margin_ratio,
+        minimum,
+        config.min_face_retained_fraction,
+    )
 
 
 def render_analyzed_photo(
@@ -903,17 +926,23 @@ def render_analyzed_photo(
     target: Path,
     config: Config,
     analysis: dict[str, Any] | None,
+    *,
+    trim_matte: bool = False,
 ) -> str:
     crop = (analysis or {}).get("crop") or {}
-    crop_mode = str(crop.get("mode") or "contain-unanalysed")
-    box = crop.get("box")
-    if crop_mode not in {"cover-face-safe", "cover-center"} or not isinstance(box, list):
-        render_contained_blur(source, target, config)
-        return crop_mode
-
-    target.parent.mkdir(parents=True, exist_ok=True)
+    trimmed = False
     with Image.open(source) as original:
         image = orient_image(original, config.rotation_degrees)
+    if trim_matte:
+        visible = white_matte_box(image)
+        if visible != (0, 0, *image.size):
+            crop = crop_after_matte(image, visible, config, analysis)
+            image = image.crop(visible)
+            trimmed = True
+
+    crop_mode = str(crop.get("mode") or "contain-unanalysed")
+    box = crop.get("box")
+    if crop_mode in {"cover-face-safe", "cover-center"} and isinstance(box, list):
         width, height = image.size
         left, top, right, bottom = (float(value) for value in box)
         pixel_box = (
@@ -922,25 +951,33 @@ def render_analyzed_photo(
             max(1, min(width, round(right * width))),
             max(1, min(height, round(bottom * height))),
         )
-        cropped = image.crop(pixel_box).resize(
+        output = image.crop(pixel_box).resize(
             (config.width, config.height), Image.Resampling.LANCZOS
         )
-        with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".jpg", delete=False) as handle:
-            temporary = Path(handle.name)
-        try:
-            cropped.save(
-                temporary,
-                format="JPEG",
-                quality=config.jpeg_quality,
-                optimize=True,
-                progressive=False,
-                subsampling=0,
-            )
-            os.chmod(temporary, 0o644)
-            temporary.replace(target)
-        finally:
-            temporary.unlink(missing_ok=True)
-    return crop_mode
+    else:
+        output = contain_with_blur(image, config)
+
+    save_rendered_photo(output, target, config.jpeg_quality)
+    return f"{crop_mode}-matte-trimmed" if trimmed else crop_mode
+
+
+def save_rendered_photo(output: Image.Image, target: Path, quality: int) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".jpg", delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        output.save(
+            temporary,
+            format="JPEG",
+            quality=quality,
+            optimize=True,
+            progressive=False,
+            subsampling=0,
+        )
+        os.chmod(temporary, 0o644)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def frame_html(frame_filename: str, width: int, height: int) -> str:
@@ -976,6 +1013,7 @@ class Worker:
         self.analysis_path = config.state_dir / "image-analysis.jsonl"
         self.analysis_version = analysis_version(config)
         self.analysis_cache = load_analysis_jsonl(self.analysis_path, self.analysis_version)
+        self.diptych_picker = DiptychPicker.from_environment(config.state_dir)
         self.state = load_json(self.state_path, {})
         self.secret = read_secret(config.frame_secret_file)
         self.public_dir = config.site_root / self.secret
@@ -1057,6 +1095,18 @@ class Worker:
             history.append(previously_published)
         chosen, mode = choose_photo(inventory, self.state, now, self.config.rotation_seconds)
         analysis = self.analysis_for(chosen)
+        partner = None
+        if self.diptych_picker and self.config.width > self.config.height:
+            partner = self.diptych_picker.choose(
+                chosen,
+                inventory,
+                self.state,
+                self.analysis_cache,
+                rotation=self.config.rotation_degrees,
+                now=now,
+                mode=mode,
+                repeat_window=24,
+            )
         analysis_signature = hashlib.sha256(
             json.dumps(
                 {
@@ -1064,6 +1114,12 @@ class Worker:
                     "crop": (analysis or {}).get("crop"),
                     "frame": [self.config.width, self.config.height],
                     "rotation": self.config.rotation_degrees,
+                    **({"trim_white_matte": True} if self.config.trim_white_matte else {}),
+                    **(
+                        {"diptych": [PAIRING_VERSION, partner["id"], partner["mtime"]]}
+                        if partner
+                        else {}
+                    ),
                 },
                 sort_keys=True,
             ).encode()
@@ -1085,7 +1141,25 @@ class Worker:
             ).hexdigest()[:16]
             filename = f"frame-{revision}.jpg"
             frame_path = self.public_dir / "frames" / filename
-            layout = render_analyzed_photo(chosen["path"], frame_path, self.config, analysis)
+            if partner:
+                layout = render_diptych(
+                    chosen["path"],
+                    partner["path"],
+                    frame_path,
+                    self.config.width,
+                    self.config.height,
+                    self.config.rotation_degrees,
+                    self.config.jpeg_quality,
+                    trim_matte=self.config.trim_white_matte,
+                )
+            else:
+                layout = render_analyzed_photo(
+                    chosen["path"],
+                    frame_path,
+                    self.config,
+                    analysis,
+                    trim_matte=self.config.trim_white_matte,
+                )
             atomic_text(
                 self.public_dir / "index.html",
                 frame_html(filename, self.config.width, self.config.height),
@@ -1097,6 +1171,7 @@ class Worker:
             self.state["published_slot"] = int(now // self.config.rotation_seconds)
             self.state["published_analysis"] = analysis_signature
             self.state["published_layout"] = layout
+            record_diptych(self.state, chosen["id"], partner["id"] if partner else None, mode, 24)
             if chosen["id"] != previous_id:
                 history.append(chosen["id"])
                 self.state["display_history"] = history[-24:]

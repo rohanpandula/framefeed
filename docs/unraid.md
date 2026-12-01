@@ -49,7 +49,7 @@ explained in [Apple Shared Albums and privacy](apple-shared-albums.md).
 
 ```bash
 cd /mnt/user/appdata/framefeed
-docker compose up -d
+docker compose up -d --build
 ```
 
 The first build may take several minutes. Check the two containers:
@@ -79,11 +79,13 @@ internet addresses are not always truly static.
 ```bash
 cd /mnt/user/appdata/framefeed
 git pull --ff-only
-docker compose pull
+./scripts/init.sh
 docker compose up -d --build
 ```
 
 Your `.env`, secrets, state, and photos are ignored by Git and remain in place.
+For an LCD, see the [1080p settings](../README.md#1080p-lcd-or-android-frame).
+If you use theme indexing, include the same Compose overrides when updating.
 
 ## Useful checks
 

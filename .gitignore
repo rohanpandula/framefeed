@@ -10,3 +10,5 @@ build/
 dist/
 data/
 secrets/
+models/clip-visual/
+compose.intel.yaml

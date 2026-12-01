@@ -1,0 +1,35 @@
+services:
+  themes:
+    build:
+      context: .
+      dockerfile: Dockerfile.themes
+    user: "${PUID:-1000}:${PGID:-1000}"
+    restart: unless-stopped
+    network_mode: none
+    environment:
+      FRAME_ROTATION: ${FRAME_ROTATION:-0}
+    volumes:
+      - type: bind
+        source: ${PHOTO_DIR_HOST:-./data/photos}
+        target: /photos
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FRAME_DIPTYCH_MODEL_DIR:-./models/clip-visual}
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./data/state/diptych-cache
+        target: /state
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

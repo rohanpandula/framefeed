@@ -6,5 +6,7 @@
 .venv
 data
 secrets
+models/clip-visual
+compose.intel.yaml
 tests
 *.pyc
