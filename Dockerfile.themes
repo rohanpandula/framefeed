@@ -1,0 +1,18 @@
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    OPENVINO_TELEMETRY_OPTOUT=1 \
+    PYTHONPATH=/app/src
+
+RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+      apt-get update && apt-get install -y --no-install-recommends ocl-icd-libopencl1 intel-opencl-icd \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi \
+    && pip install --no-cache-dir openvino==2026.2.1 'numpy>=2,<3' 'Pillow>=11,<13' 'pillow-heif>=0.22,<2'
+
+WORKDIR /app
+COPY src ./src
+COPY scripts/index_diptych_themes.py ./scripts/
+USER 1000:1000
+ENTRYPOINT ["python", "scripts/index_diptych_themes.py"]

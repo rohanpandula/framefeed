@@ -25,11 +25,11 @@ In SenseCraft HMI:
 
 ## Portrait
 
-Use `FRAME_WIDTH=1200`, `FRAME_HEIGHT=1600`, and `FRAME_ROTATION=0`; restart the
-worker and use those same dimensions as the preview width and height.
+Use `FRAME_WIDTH=1200`, `FRAME_HEIGHT=1600`, and `FRAME_ROTATION=0`. Apply the
+new settings and use those same dimensions as the preview width and height.
 
 ```bash
-docker compose restart worker
+docker compose up -d worker
 ```
 
 ## Why Live iframe?

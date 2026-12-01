@@ -10,10 +10,11 @@ a non-root user and does not accept inbound requests.
 
 Private state in `data/state` includes:
 
-- `state.json`: first-seen times, selection history, and the current frame ID;
+- `state.json`: first-seen times, selection history, and the current slide;
 - `image-analysis.jsonl`: normalized face boxes and layout metadata;
-- `icloud-shared-manifest.json`: anonymous asset checksums and capture dates; and
-- `health.json`: heartbeat and last-success status.
+- `icloud-shared-manifest.json`: anonymous asset checksums and capture dates;
+- `health.json`: heartbeat and last-success status; and
+- `diptych-cache/diptych-themes.npz`: optional local whole-image embeddings.
 
 Writes use temporary files followed by an atomic rename where replacement matters.
 The JSONL cache is append-only. A layout change can reuse face boxes without running
@@ -30,11 +31,15 @@ renderer chooses one of four outcomes:
 - `contain-aspect-fallback`: retain the complete photo when the crop is too large;
 - `contain-fallback`: retain the complete photo when a face group cannot fit.
 
-No face embeddings or identities are created.
+With white-border trimming enabled, the renderer can detect narrow white mats
+and recalculate the crop for the trimmed image. With diptychs enabled, the
+worker selects the main photo as usual, then looks for a second compatible
+portrait or square. The theme service can provide whole-image similarity from
+its private cache. See [diptych theme indexing](diptych-themes.md).
 
 ## Static web output
 
-The worker publishes only:
+The worker publishes a current HTML page and a bounded history of rendered JPEGs:
 
 ```text
 data/site/<64-character-secret>/index.html

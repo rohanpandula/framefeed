@@ -1,236 +1,171 @@
 # FrameFeed
 
 [![CI](https://github.com/rohanpandula/framefeed/actions/workflows/ci.yml/badge.svg)](https://github.com/rohanpandula/framefeed/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/rohanpandula/framefeed)](https://github.com/rohanpandula/framefeed/releases)
+[![Latest release](https://img.shields.io/github/v/release/rohanpandula/framefeed)](https://github.com/rohanpandula/framefeed/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**A privacy-first photo pipeline for e-paper and other slow displays.**
+**A self-hosted family photo slideshow for e-paper and LCD frames.**
 
-FrameFeed turns a local photo folder—or an optional Apple Shared Album—into one
-carefully composed, static image page. It favors recent photos without forgetting
-old ones, keeps faces in frame, avoids distorted aspect ratios, and preserves the
-last good image when a source is unavailable.
+FrameFeed renders photos from a local folder or an optional Apple Shared Album to
+fit your screen. A new arrival gets the spotlight as soon as the worker discovers
+it. The rest of the time, a weighted shuffle brings recent photos around more often while
+keeping older favorites in rotation. The display opens a lightweight web page
+with the rendered slide. Your originals stay with the source you set up.
 
-> **v0.1 is an early release.** Back up your configuration, review the security
-> notes, and expect a few rough edges.
+I built FrameFeed for a reTerminal E1004 so family photos could appear on my
+parents’ frame without asking them to sign in or learn a new app.
 
-## Why I made it
+## Get a photo on screen
 
-I bought a Seeed Studio reTerminal E1004 for my parents, who are in their
-seventies, so new photos of their granddaughter could simply appear at home.
-They should not need another app, account, or set of instructions just to enjoy
-family pictures. FrameFeed grew from that small, personal goal.
+You need Docker with Compose v2, a machine the display can reach, and at least
+one JPEG, PNG, HEIC, HEIF, or WebP image. The default setup runs on the CPU.
 
-## Features
+1. Clone the repo and initialize it.
 
-- Mirrors a NAS folder or an experimental Apple Shared Album public website.
-- Offers Basic face-only CV cropping with the compact, MIT-licensed OpenCV
-  YuNet model and an optional Advanced face-and-person pipeline.
-- Crops toward the primary people without stretching photos; falls back to the
-  complete image over a blurred background when a safe crop is uncertain.
-- Shows a newly discovered photo for 65 minutes, then returns to a deterministic,
-  recency-weighted shuffle with a 24-photo no-repeat window.
-- Writes face boxes, layout decisions, and descriptions to a private JSONL cache.
-- Publishes only an anonymous rendered JPEG and tiny HTML page at a secret path.
-- Keeps the last successful frame online during source or detector outages.
-- Includes landscape and portrait presets for the reTerminal E1004.
-- Runs as non-root containers with read-only web serving and no directory listing.
+   ```bash
+   git clone https://github.com/rohanpandula/framefeed.git
+   cd framefeed
+   ./scripts/init.sh
+   ```
 
-## How it works
+2. Put a photo in `data/photos`, or set `PHOTO_DIR_HOST` in `.env` to an existing
+   folder. On Linux, set `PUID` and `PGID` to the owner of `data/` and `secrets/`
+   if they differ from the default `1000:1000`. For Unraid, use the [Unraid walkthrough](docs/unraid.md).
 
-```mermaid
-flowchart LR
-    A["NAS folder"] --> C["Private photo catalog"]
-    B["Apple Shared Album"] --> C
-    C --> D["Recent-biased selector"]
-    D --> E["Basic or Advanced CV renderer"]
-    E --> F["One anonymous JPEG + HTML"]
-    F --> G["E-paper display"]
-```
+3. Build and start the source checkout.
 
-Original images and analysis metadata stay on your server. The display receives
-only the current pre-rendered frame.
+   ```bash
+   docker compose up -d --build
+   ```
 
-## CV cropping modes
+4. Open the private URL printed by `init.sh`. Replace `YOUR-SERVER-IP` with the
+   server’s LAN address. If the page returns `404`, give the worker time to render
+   its first image and check `docker compose logs --tail=50 worker`.
 
-FrameFeed has two useful levels of computer-vision cropping:
+## Set up your display
 
-| Mode | Detectors | Hardware | Best for |
-| --- | --- | --- | --- |
-| **Basic** | OpenCV YuNet faces | CPU; no GPU required | Simple installs and modest photo libraries |
-| **Advanced** | SCRFD `buffalo_l` faces plus YOLO26s people | NVIDIA CUDA, Intel OpenVINO, or CPU | Small or obscured subjects, groups, and busy backgrounds |
+### Seeed Studio reTerminal E1004
 
-### Basic: face-aware cropping
+The default output is `1600 × 1200` for landscape. In SenseCraft HMI, create a
+Web widget, select **Live iframe**, set the preview dimensions to `1600 × 1200`,
+and enter your frame URL. A portrait preset and the complete workflow are in
+[the reTerminal guide](docs/reterminal-e1004.md).
 
-Basic mode is the original FrameFeed cropper and remains the default. It finds
-faces, protects configurable space around them, and shifts the largest
-target-aspect crop that keeps the group safe. If the photo is too tall, the
-group is too wide, or detection is unavailable, it displays the complete image
-over a blurred fill.
+### 1080p LCD or Android frame
 
-Basic mode is deliberately lightweight. It runs on ordinary x86-64 and ARM64
-CPUs and does not require CUDA, OpenVINO, or a separate inference service.
-
-### Advanced: subject-aware cropping
-
-Advanced mode adds foreground-person detection to the face boxes. Its cropper:
-
-- merges duplicate person detections;
-- ignores tiny, distant background people;
-- keeps faces and useful upper-body context instead of requiring every foot;
-- caps face-only zoom when another undetected person may be present; and
-- returns to the Basic decision whenever a tighter crop cannot be proven safe.
-
-The reference deployment uses Immich's SCRFD `buffalo_l` face detector and a
-YOLO26s person detector. Models and embeddings are not published with the
-rendered frame; only normalized boxes and the crop decision are retained in
-private state. The Advanced detector service and corpus evaluation utilities
-are in [`scripts/person_service.py`](scripts/person_service.py),
-[`scripts/detect_people.py`](scripts/detect_people.py), and
-[`scripts/evaluate_crops.py`](scripts/evaluate_crops.py). Advanced mode is
-currently an opt-in deployment profile rather than the default Compose stack.
-
-#### Advanced hardware backends
-
-- **NVIDIA GPU:** run the detector through CUDA. The reference Unraid deployment
-  uses an RTX A4000.
-- **Intel integrated GPU:** [export the YOLO model to OpenVINO](https://docs.ultralytics.com/modes/export/),
-  pass
-  `/dev/dri` into the detector container, and compile the model for `GPU`.
-  OpenVINO reports the integrated GPU as `GPU.0` (or simply `GPU`).
-- **CPU:** OpenVINO can run the exported model on `CPU`, but analysis will take
-  longer.
-
-An Intel iGPU does not use the CUDA container or VAAPI/Quick Sync inference
-path. It needs the OpenVINO runtime and Intel compute driver. Because FrameFeed
-analyzes still photos in the background rather than real-time video, an Intel
-iGPU can be a practical way to reserve a discrete GPU for other workloads.
-Benchmark the complete corpus before changing a working deployment. See
-OpenVINO's [Intel GPU configuration guide](https://docs.openvino.ai/2024/get-started/configurations/configurations-intel-gpu.html)
-for driver and container requirements. The Advanced model and Ultralytics
-runtime are not bundled; review their upstream licenses before redistribution.
-
-On the reference server, an Intel UHD 770 processed a 340-photo corpus in about
-72 seconds and reproduced 99.1% of the A4000 square-input crop decisions within
-a 2% coordinate tolerance. It is fast enough for FrameFeed's background
-analysis, although the A4000 remains roughly 3.3× faster under matched
-preprocessing. See the [Advanced CV backend benchmark](docs/advanced-cv-benchmark.md)
-for the method and complete results.
-
-## Prerequisites
-
-- Docker Engine with Docker Compose v2; Unraid is supported.
-- A folder of JPEG, PNG, HEIC, HEIF, or WebP images.
-- About 1 GB of free space for the container image and local state.
-- An HTTPS reverse proxy, VPN, or private LAN if the display is outside your home.
-- Advanced mode additionally needs a supported inference backend and more
-  container storage; Basic mode has no GPU requirement.
-
-## Installation
-
-Clone the project and create the private settings:
-
-```bash
-git clone https://github.com/rohanpandula/framefeed.git
-cd framefeed
-./scripts/init.sh
-```
-
-Open `.env` and set `PHOTO_DIR_HOST` to your photo folder. For Unraid, it may look
-like this:
+Set the output size to the physical screen and configure your kiosk browser to
+reload the frame URL periodically. A five-minute rotation works well for an LCD.
+For a `1920 × 1080` screen, edit `.env`.
 
 ```dotenv
-PHOTO_DIR_HOST=/mnt/user/photos/family-frame
+FRAME_WIDTH=1920
+FRAME_HEIGHT=1080
+ROTATION_SECONDS=300
+NEW_PHOTO_HOLD_SECONDS=300
+SCAN_INTERVAL_SECONDS=60
+FRAME_DIPTYCH_ENABLED=1
+FRAME_TRIM_WHITE_MATTE=1
 ```
 
-Start FrameFeed:
+Run `docker compose up -d` to apply the new settings. The worker picks slides on
+its scan cycle. The display picks up each change at its next reload.
 
-```bash
-docker compose up -d
-```
+## Photo sources and rotation
 
-The setup script prints the private frame URL. To print it again:
+**Local folder.** FrameFeed scans the folder and its subfolders. It records the
+first time it sees each file, so adding an old photo can still give it a new-photo
+spotlight. The default spotlight lasts 65 minutes. The regular rotation uses
+one-hour slots, favors recent additions, and avoids the last 24 primary picks
+when there are enough photos. The selection stays stable within a slot.
 
-```bash
-printf 'http://YOUR-SERVER-IP:8080/%s/\n' "$(sed -n '1p' secrets/frame_path)"
-```
+**Apple Shared Album.** Turn on **Public Website** for the album in Apple Photos,
+then put the resulting `icloud.com/sharedalbum` URL in
+`secrets/icloud_shared_album_url`. The worker mirrors the album into its photo
+folder, so that folder must be writable. The public link grants access to the
+album. See [Apple Shared Albums and privacy](docs/apple-shared-albums.md) for
+setup, sync timing, and what happens when a photo is removed.
 
-Put a test photo in your source folder, wait up to five minutes, and open that URL.
-For a copy-and-paste Unraid walkthrough, see [Unraid setup](docs/unraid.md).
+## Cropping, borders, and diptychs
 
-## Apple Shared Album source
+| Feature | What happens on the display |
+| --- | --- |
+| **Face-aware crop** | The bundled YuNet model finds faces. FrameFeed fills the display when the crop keeps them in view. When a crop would cut too much, it shows the whole picture over a dim, blurred background. |
+| **White-border trim** | `FRAME_TRIM_WHITE_MATTE=1` removes narrow, even white margins already inside the photo. FrameFeed checks whether the result can safely fill the screen and leaves the original file intact. |
+| **Diptychs** | `FRAME_DIPTYCH_ENABLED=1` lets a landscape frame show a portrait or square primary photo alongside a second photo. It looks for a similar palette and complementary framing, skips near-duplicates, and uses the available space without stretching either photo. |
+| **Optional age preference** | Set `FRAME_DIPTYCH_BIRTH_DATE` to a private `YYYY-MM-DD` date in `.env`. EXIF capture dates give a small preference to photos taken at similar ages. A strong visual match can span months, and photos without a capture date can still be paired. |
 
-FrameFeed does **not** need your Apple ID, password, 2FA code, or `icloudpd`. It can
-read a Shared Album only after you deliberately enable Apple's **Public Website**
-option. Paste that public URL into the local secret file:
+The slideshow still picks the primary photo, including a new upload during its
+spotlight. Diptych matching only chooses its companion.
 
-```bash
-printf '%s\n' 'https://www.icloud.com/sharedalbum/#YOUR_ALBUM_ID' \
-  > secrets/icloud_shared_album_url
-docker compose restart worker
-```
+### Match subjects and settings with CLIP
 
-Anyone who obtains the Apple public-album URL can view that album. Read
-[Apple Shared Albums and privacy](docs/apple-shared-albums.md) before enabling it.
+The optional theme index helps FrameFeed find photos with similar subjects and
+settings as well as similar colors. The indexer uses OpenVINO, scans in the
+background, and stores its results locally. CPU indexing works by default. An
+Intel GPU can speed up the initial scan.
 
-## Display setup
+1. Set `FRAME_DIPTYCH_ENABLED=1` and add the visual encoder files. Use an existing
+   Immich `ViT-B-32__openai/visual` cache by pointing `FRAME_DIPTYCH_MODEL_DIR` at
+   it, or download the two files below. The model is about 352 MB.
 
-For a landscape reTerminal E1004:
+   ```bash
+   mkdir -p models/clip-visual
+   model_url=https://huggingface.co/immich-app/ViT-B-32__openai/resolve/a857c8de2c07bbcfa6646adfcf31b798845afa1e/visual
+   curl -fL "$model_url/model.onnx" -o models/clip-visual/model.onnx
+   curl -fL "$model_url/preprocess_cfg.json" -o models/clip-visual/preprocess_cfg.json
+   ```
 
-1. Keep `FRAME_WIDTH=1600`, `FRAME_HEIGHT=1200`, and `FRAME_ROTATION=0` in `.env`.
-2. In SenseCraft HMI, add a **Web** widget.
-3. Choose **Live iframe** as the render mode.
-4. Set preview width to `1600` and preview height to `1200`.
-5. Paste the private HTTPS frame URL and publish it to the device.
+2. Run `./scripts/init.sh` again if you’re upgrading an older checkout, then start
+   FrameFeed with the theme indexer.
 
-If the device is rotated, copy the values from
-[`presets/reterminal-e1004-portrait.env`](presets/reterminal-e1004-portrait.env).
-More detail is in [reTerminal E1004 setup](docs/reterminal-e1004.md).
+   ```bash
+   docker compose -f compose.yaml -f compose.themes.yaml up -d --build
+   docker compose -f compose.yaml -f compose.themes.yaml logs -f themes
+   ```
 
-## Selection logic
+The logs show the inference device and number of indexed photos. Palette and
+framing matching work while the index builds. For GPU setup and the private cache
+layout, see [the theme indexing guide](docs/diptych-themes.md).
 
-FrameFeed makes the rotation feel shuffled while giving recent additions more
-chances to appear:
+### Other computer vision options
 
-```text
-weight(age in days) = 1 + 6 × e^(-age / 21)
-```
+`FACE_DETECTOR=immich` uses a private Immich machine-learning endpoint for face
+boxes. Set `FACE_ANALYSIS_URL` to that endpoint and leave `FACE_MODEL=buffalo_l`
+unless your endpoint uses a different supported face model.
 
-A photo added today has weight 7. The extra bias decays over roughly three weeks;
-months-old photos approach the same baseline weight. The choice is stable within
-each rotation window, so restarts do not unexpectedly change the frame.
+The repository also includes an experimental foreground-person detector and
+crop evaluator. The [Advanced CV benchmark](docs/advanced-cv-benchmark.md)
+compares NVIDIA CUDA and Intel OpenVINO for that separate pipeline.
 
-## Configuration
+## Settings at a glance
 
-| Setting | Default | Purpose |
-| --- | ---: | --- |
-| `FRAME_WIDTH` / `FRAME_HEIGHT` | `1600` / `1200` | Rendered frame size |
-| `FRAME_ROTATION` | `0` | Clockwise output rotation (`0`, `90`, `180`, or `270`) |
-| `ROTATION_SECONDS` | `3600` | Normal display time |
-| `NEW_PHOTO_HOLD_SECONDS` | `3900` | Time reserved for a new photo |
-| `SCAN_INTERVAL_SECONDS` | `300` | Folder scan frequency |
-| `MIN_CROP_RETAINED_FRACTION` | `0.75` | Use contain mode below this safe-crop fraction |
-| `MIN_FACE_CROP_RETAINED_FRACTION` | `0.50` | Allow tighter crops when detected faces remain safe |
-| `FACE_DETECTOR` | `yunet` | `yunet`, `immich`, or `none` |
-| `FACE_MARGIN_RATIO` | `0.75` | Space protected around detected faces |
-| `ANALYSIS_BATCH_SIZE` | `8` | Background analyses per scan |
-| `PUID` / `PGID` | `1000` / `1000` | Host ownership used by the worker (`99` / `100` on Unraid) |
+| Setting | Compose default |
+| --- | --- |
+| Display size and rotation | `1600 × 1200`, `0°` |
+| Regular rotation and new-photo spotlight | `3600` and `3900` seconds |
+| Folder scan and Shared Album sync | `300` and `900` seconds |
+| Face detector and safety margin | `yunet`, `0.75` |
+| Diptychs and white-border trim | Off |
 
-All options and comments are in [`.env.example`](.env.example).
+See [`.env.example`](.env.example) for environment variables and
+[the architecture guide](docs/architecture.md) for state and rendering details.
+After changing `.env`, apply it with `docker compose up -d` and include the theme
+override if you use it.
 
-## Security
+## Keep the frame private
 
-The generated path is deliberately difficult to guess, and FrameFeed removes
-source filenames and disables indexing. Treat the path like a password: anybody
-who has it can see the current picture.
+- The frame URL is a bearer link. Treat it like a password. Anyone who gets it
+  can view the rendered photos while they are available.
+- For a display outside your LAN, use a private network or an authenticated
+  HTTPS reverse proxy. Make sure the display can refresh through that connection.
+- Back up `.env`, `secrets/`, and `data/state/` privately. The web container only
+  receives the rendered site. Keep originals and caches outside the web root.
 
-For access beyond a trusted LAN, put FrameFeed behind Cloudflare Access, Tailscale,
-or another authenticated reverse proxy. An IP allow-list is useful as an extra
-layer, but residential IPs can change and should not be the only control. Never
-port-forward the worker container or expose `data/state`, `secrets`, or the source
-photo folder. See [SECURITY.md](SECURITY.md) for the threat model and reporting.
+See [SECURITY.md](SECURITY.md) for the threat model and reporting instructions.
 
-## Development
+## Develop or contribute
+
+Use Python 3.11 or later.
 
 ```bash
 python3 -m venv .venv
@@ -240,32 +175,12 @@ ruff check .
 pytest
 ```
 
-Run one local update with environment variables pointing at writable test folders:
+Run `framefeed --once` for one worker pass with test paths set through the
+environment. A failed photo or source refresh leaves the last good frame
+available. For support, start with [the troubleshooting commands in the Unraid guide](docs/unraid.md#useful-checks).
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or PR. Use public or
+synthetic images when sharing a reproduction.
 
-```bash
-framefeed --once
-```
-
-The architecture and state files are documented in [docs/architecture.md](docs/architecture.md).
-
-## Contributing
-
-Bug reports and focused pull requests are welcome. Please read
-[CONTRIBUTING.md](CONTRIBUTING.md) and avoid attaching private family photos,
-album URLs, frame secrets, or server addresses to issues.
-
-## Roadmap
-
-- Authenticated photo sources such as Immich and generic WebDAV.
-- A small local setup/status page that never handles the display traffic.
-- Multiple displays and independent playlists.
-- Optional scene labels without identity recognition.
-
-## License
-
-FrameFeed is licensed under the [Apache License 2.0](LICENSE). The bundled YuNet
-model is MIT-licensed; its attribution is in [NOTICE](NOTICE) and
-[`models/YUNET_LICENSE`](models/YUNET_LICENSE).
-
-FrameFeed is an independent project and is not affiliated with Apple, Seeed Studio,
-OpenCV, Cloudflare, or Immich.
+FrameFeed is licensed under [Apache 2.0](LICENSE). The bundled YuNet model is
+MIT-licensed and attributed in [NOTICE](NOTICE). Optional models have their own
+upstream terms.
