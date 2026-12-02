@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FrameFeed — Editorial Photo Curation for Self-Hosted Wall Frames</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="paper-grain" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="#" class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Frame<em>Feed</em></span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#curation">Curation</a>
+        <a href="#simulator">How It Thinks</a>
+        <a href="#darkroom">Control Panel</a>
+        <a href="#security">LAN &amp; Remote</a>
+        <a href="#deploy">Self-Host</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="btn-ghost" href="https://github.com/rohanpandula/framefeed" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn-solid" href="#deploy">Deploy in 3 min</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span class="dot-live" aria-hidden="true"></span>
+            Self-Hosted · Privacy-First · Android Color Screens &amp; Color E-Ink
+          </p>
+          <h1>A living family album,<br><em>not a random slideshow.</em></h1>
+          <p class="hero-lead">
+            FrameFeed renders every slide on your own server for Android Color Screens and Color E-Ink
+            displays—pairing portraits by visual theme, surfacing matched <em>then &amp; now</em>
+            milestones with understated age captions, and keeping your family photos private on your LAN
+            or remotely.
+          </p>
+          <div class="hero-actions">
+            <a class="btn-solid btn-lg" href="#deploy">Get Started with Docker</a>
+            <a class="btn-outline btn-lg" href="#darkroom">Try the Crop Editor</a>
+          </div>
+        </div>
+
+        <!-- INTERACTIVE GALLERY FRAME -->
+        <div class="gallery-stage">
+          <div class="wall-light" aria-hidden="true"></div>
+
+          <div class="frame-hardware" id="hero-frame">
+            <div class="frame-bezel">
+              <div class="frame-screen" id="frame-screen">
+                <!-- Mode 1: Then & Now -->
+                <div class="slide slide-diptych active" data-slide="then-now" style="--matte: #3e3b37;">
+                  <div class="diptych-row">
+                    <figure class="diptych-tile">
+                      <div class="tile-img-wrap">
+                        <img src="assets/then-early.jpg" alt="Synthetic editorial newborn portrait wrapped in a cream knit blanket">
+                      </div>
+                      <figcaption class="age-caption">2 weeks</figcaption>
+                    </figure>
+                    <figure class="diptych-tile">
+                      <div class="tile-img-wrap">
+                        <img src="assets/then-recent.jpg" alt="Synthetic editorial six-month-old smiling portrait on a cream knit blanket">
+                      </div>
+                      <figcaption class="age-caption">6½ months</figcaption>
+                    </figure>
+                  </div>
+                </div>
+
+                <!-- Mode 2: Theme-Matched Diptych -->
+                <div class="slide slide-diptych" data-slide="diptych" style="--matte: #322d23;">
+                  <div class="diptych-row">
+                    <figure class="diptych-tile">
+                      <div class="tile-img-wrap">
+                        <img src="assets/diptych-left.jpg" alt="Synthetic golden-hour garden portrait">
+                      </div>
+                      <figcaption class="age-caption">4 months</figcaption>
+                    </figure>
+                    <figure class="diptych-tile">
+                      <div class="tile-img-wrap">
+                        <img src="assets/diptych-right.jpg" alt="Synthetic golden-hour sunlit leaves portrait">
+                      </div>
+                      <figcaption class="age-caption">4½ months</figcaption>
+                    </figure>
+                  </div>
+                </div>
+
+                <!-- Mode 3: Solo Face-Safe Crop -->
+                <div class="slide slide-solo" data-slide="solo">
+                  <img class="solo-img" src="assets/solo-landscape.jpg" alt="Synthetic candid family breakfast scene in morning sunlight">
+                  <div class="face-overlay" id="face-overlay" hidden>
+                    <div class="face-box" style="left: 27.6%; top: 55.8%; width: 5.3%; height: 12.5%;"><span>0.92</span></div>
+                    <div class="face-box" style="left: 47.7%; top: 34.6%; width: 6.3%; height: 15.1%;"><span>0.93</span></div>
+                    <div class="face-box" style="left: 64.0%; top: 31.9%; width: 7.0%; height: 20.2%;"><span>0.92</span></div>
+                    <div class="safe-zone-tag">cover-face-safe · YuNet ≥ 0.60</div>
+                  </div>
+                </div>
+
+                <!-- Mode 4: Upload Spotlight Queue -->
+                <div class="slide slide-solo" data-slide="spotlight">
+                  <img class="solo-img" src="assets/solo-landscape.jpg" alt="Synthetic newly uploaded family photograph in solo spotlight">
+                  <div class="spotlight-toast" id="spotlight-toast">
+                    <span class="toast-dot"></span>
+                    <span id="spotlight-label">Upload spotlight · photo 1 of 1 · solo 5m hold</span>
+                  </div>
+                </div>
+
+                <div class="slide-progress"><div class="slide-progress-bar" id="slide-progress-bar"></div></div>
+              </div>
+            </div>
+            <div class="frame-shadow" aria-hidden="true"></div>
+          </div>
+
+          <!-- Frame Mode Controls & Telemetry -->
+          <div class="frame-controls">
+            <div class="mode-pills" role="tablist" aria-label="Preview slide modes">
+              <button class="mode-pill active" role="tab" aria-selected="true" data-mode="then-now">Then &amp; Now</button>
+              <button class="mode-pill" role="tab" aria-selected="false" data-mode="diptych">Theme Diptych</button>
+              <button class="mode-pill" role="tab" aria-selected="false" data-mode="solo">Face-Safe Solo</button>
+              <button class="mode-pill" role="tab" aria-selected="false" data-mode="spotlight">Upload Queue</button>
+            </div>
+            <div class="frame-telemetry">
+              <span class="telemetry-text" id="telemetry-text">CLIP similarity 0.91 · framing Δ 0.06 · ~1× per hour · 48-pair memory</span>
+              <div class="telemetry-actions">
+                <button class="mini-btn" id="btn-face-boxes" hidden type="button">Show YuNet boxes</button>
+                <button class="mini-btn" id="btn-sim-drop" hidden type="button">Simulate 4-photo drop</button>
+                <button class="mini-btn" id="btn-autoplay" type="button" aria-pressed="true">Auto-cycle: On</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- EDITORIAL PILLARS -->
+    <section class="section section-tinted" id="curation">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Why FrameFeed</p>
+          <h2>Built for the way family photos are <em>actually</em> taken.</h2>
+          <p class="section-sub">
+            Modern camera rolls are 60% vertical phone shots uploaded in weekend bursts. FrameFeed was
+            engineered around those exact constraints—not fighting them.
+          </p>
+        </div>
+
+        <div class="pillars-grid">
+          <article class="pillar-card">
+            <span class="pillar-num">01</span>
+            <h3>Then &amp; now comparisons</h3>
+            <p>
+              Give FrameFeed a private birth date and local OpenVINO CLIP embeddings. Roughly once an hour,
+              it pairs an early photo on the left with a theme- and framing-matched recent photo on the right,
+              captioned in Cormorant Garamond (<em>2 weeks</em> → <em>6½ months</em>).
+            </p>
+          </article>
+
+          <article class="pillar-card">
+            <span class="pillar-num">02</span>
+            <h3>Rolling 6-of-12 visual rhythm</h3>
+            <p>
+              Vertical photos look awkward cropped to 16:9—but non-stop collages get tiring too.
+              FrameFeed pairs compatible portraits side by side while capping diptychs at half of the
+              last 12 regular slides so full-bleed solo photographs still breathe.
+            </p>
+          </article>
+
+          <article class="pillar-card">
+            <span class="pillar-num">03</span>
+            <h3>Bounded upload spotlight queue</h3>
+            <p>
+              Drop 6 photos from a Sunday walk into your folder or Apple Shared Album and every photo gets
+              its own solo spotlight turn (capped at 12 so bulk archive imports advance the baseline
+              instead of hijacking the wall).
+            </p>
+          </article>
+
+          <article class="pillar-card">
+            <span class="pillar-num">04</span>
+            <h3>Face-safe crop &amp; border trim</h3>
+            <p>
+              YuNet (tuned to <code>0.60</code> confidence, or optional Immich ML) protects every face
+              before filling the screen, strips narrow uniform white print borders without touching originals,
+              and falls back to a dim blurred matte if cropping would cut too much.
+            </p>
+          </article>
+
+          <article class="pillar-card">
+            <span class="pillar-num">05</span>
+            <h3>Built for Android &amp; Color E-Ink</h3>
+            <p>
+              Android Color Screens load <code>/&lt;secret&gt;/kiosk.html</code> for 30s off-screen
+              preloads, live WebView check-ins, and automatic cache-busting reloads on deploy. Color
+              E-Ink frames load <code>/&lt;secret&gt;/</code> for crisp hourly refreshes without burning
+              battery.
+            </p>
+          </article>
+
+          <article class="pillar-card">
+            <span class="pillar-num">06</span>
+            <h3>LAN-only or safely remote</h3>
+            <p>
+              Keep everything strictly inside your home network, or host a frame remotely for parents and
+              grandparents over HTTPS. Originals, EXIF metadata, and ML caches never enter the read-only
+              web root—only the single active JPEG behind a 64-character secret path.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE CURATION SIMULATOR -->
+    <section class="section" id="simulator">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">How It Thinks</p>
+          <h2>Taste encoded as transparent rules.</h2>
+          <p class="section-sub">
+            Every scheduling and layout decision is deterministic, inspectable, and tunable. Try the live
+            models below—they run the same equations as FrameFeed's Python worker.
+          </p>
+        </div>
+
+        <div class="sim-grid">
+          <!-- Simulator 1: Rolling 6-of-12 Layout Balance -->
+          <div class="sim-card">
+            <div class="sim-head">
+              <div>
+                <h3>Rolling 6-of-12 Diptych Cap</h3>
+                <p>Simulates <code>layout_balance.pairing_allowed()</code> across regular rotation slots.</p>
+              </div>
+              <span class="badge-mono" id="balance-ratio">6 / 12 diptychs</span>
+            </div>
+
+            <div class="slot-strip" id="slot-strip" aria-label="Last 12 regular rotation slots"></div>
+
+            <div class="sim-controls-row">
+              <button class="btn-small" id="sim-add-portrait" type="button">+ Portrait pick</button>
+              <button class="btn-small" id="sim-add-landscape" type="button">+ Landscape pick</button>
+              <button class="btn-small" id="sim-add-upload" type="button">+ New upload (solo)</button>
+              <button class="btn-link" id="sim-reset-balance" type="button">Reset</button>
+            </div>
+            <p class="sim-log" id="balance-log">
+              Next portrait pick is capped because 6 of the last 11 slots are already diptychs.
+            </p>
+          </div>
+
+          <!-- Simulator 2: Recency Weighting Curve -->
+          <div class="sim-card">
+            <div class="sim-head">
+              <div>
+                <h3>EXIF Recency Weighting</h3>
+                <p><code>weight = 1 + boost · e<sup>−age / decay</sup></code> (falls back to EXIF capture date)</p>
+              </div>
+              <span class="badge-mono" id="recency-ratio">7.0× newest vs archive</span>
+            </div>
+
+            <div class="chart-wrap">
+              <svg id="recency-chart" viewBox="0 0 420 175" role="img" aria-label="Recency decay curve">
+                <defs>
+                  <linearGradient id="curveFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#b85d28" stop-opacity="0.28"/>
+                    <stop offset="100%" stop-color="#b85d28" stop-opacity="0.02"/>
+                  </linearGradient>
+                </defs>
+                <g class="chart-grid"></g>
+                <path id="curve-area" fill="url(#curveFill)"></path>
+                <path id="curve-line" fill="none" stroke="#b85d28" stroke-width="2.5" stroke-linecap="round"></path>
+                <g id="curve-markers"></g>
+              </svg>
+            </div>
+
+            <div class="slider-pair">
+              <label class="slider-control">
+                <span>Recency boost <strong id="val-boost">6.0</strong></span>
+                <input id="input-boost" type="range" min="0" max="12" step="0.5" value="6">
+              </label>
+              <label class="slider-control">
+                <span>Decay days <strong id="val-decay">21d</strong></span>
+                <input id="input-decay" type="range" min="7" max="60" step="1" value="21">
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DARKROOM CONTROL PANEL & LIVE CROP EDITOR -->
+    <section class="section section-darkroom" id="darkroom">
+      <div class="container">
+        <div class="section-header section-header-dark">
+          <p class="section-kicker">Optional Control Panel</p>
+          <h2>Automatic 95% of the time.<br><em>One slider for the rest.</em></h2>
+          <p class="section-sub">
+            Disabled by default until you add credentials or a private LAN bypass. When enabled, FrameFeed
+            serves a single-page darkroom dashboard with live display check-ins, runtime settings overrides,
+            and per-photo manual crop adjustments.
+          </p>
+        </div>
+
+        <div class="darkroom-shell">
+          <div class="darkroom-topbar">
+            <div class="darkroom-title"><span>Frame</span>Feed Control</div>
+            <div class="safelight-row">
+              <div class="safelight"><span class="sl-dot ok"></span><span>Worker OK</span></div>
+              <div class="safelight"><span class="sl-dot ok"></span><span>802 Photos</span></div>
+              <div class="safelight"><span class="sl-dot ok"></span><span>YuNet 0.60</span></div>
+              <div class="safelight"><span class="sl-dot ok"></span><span>Display: Current</span></div>
+            </div>
+          </div>
+
+          <div class="darkroom-body">
+            <div class="crop-stage">
+              <div class="crop-canvas-frame">
+                <canvas id="demo-crop-canvas" width="640" height="360" aria-label="Interactive crop preview"></canvas>
+              </div>
+              <div class="crop-meta-bar">
+                <span id="crop-mode-tag">PATCH /admin/api/crop</span>
+                <code id="crop-json-out">{"x":0.50,"y":0.50,"zoom":1.00}</code>
+              </div>
+            </div>
+
+            <div class="crop-sidebar">
+              <div class="crop-field">
+                <label for="demo-crop-photo">Target photo</label>
+                <select id="demo-crop-photo">
+                  <option value="solo">Solo slide (16:9 landscape)</option>
+                  <option value="left">Diptych left (2 weeks)</option>
+                  <option value="right">Diptych right (6½ months)</option>
+                </select>
+              </div>
+
+              <div class="crop-field">
+                <div class="crop-field-head">
+                  <label for="demo-crop-zoom">Zoom</label>
+                  <output id="demo-zoom-val">1.00×</output>
+                </div>
+                <input id="demo-crop-zoom" type="range" min="1" max="3" step="0.01" value="1">
+              </div>
+
+              <div class="crop-field">
+                <div class="crop-field-head">
+                  <label for="demo-crop-x">Left / right</label>
+                  <output id="demo-x-val">0.50</output>
+                </div>
+                <input id="demo-crop-x" type="range" min="0" max="1" step="0.01" value="0.5">
+              </div>
+
+              <div class="crop-field">
+                <div class="crop-field-head">
+                  <label for="demo-crop-y">Up / down</label>
+                  <output id="demo-y-val">0.50</output>
+                </div>
+                <input id="demo-crop-y" type="range" min="0" max="1" step="0.01" value="0.5">
+              </div>
+
+              <div class="crop-buttons">
+                <button class="btn-amber" id="demo-crop-save" type="button">Save crop</button>
+                <button class="btn-dark-ghost" id="demo-crop-reset" type="button">Reset to auto</button>
+              </div>
+              <p class="crop-status" id="demo-crop-status">Drag sliders to preview FrameFeed's exact <code>crop_box()</code> math.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LAN-ONLY OR REMOTE SECURITY -->
+    <section class="section section-tinted" id="security">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">LAN-Only or Remote · Private Either Way</p>
+          <h2>Keep it strictly at home—or share a frame <em>across the country</em> safely.</h2>
+          <p class="section-sub">
+            Whether your frame sits on your own living-room Wi-Fi or on a grandparent's shelf two states
+            away, FrameFeed is architected so your photo archive never leaves your server.
+          </p>
+        </div>
+
+        <div class="security-modes">
+          <article class="security-card">
+            <div class="security-card-head">
+              <span class="hw-tag">Option A · Zero Internet Exposure</span>
+              <h3>LAN-Only Home Mode</h3>
+            </div>
+            <p>
+              Run FrameFeed entirely inside your home network with no ports forwarded and no public DNS.
+              Displays pull slides straight over local Wi-Fi, and <code>/admin/</code> can optionally
+              allow direct access only from your private LAN subnet while explicitly ignoring forwarded
+              proxy headers.
+            </p>
+            <ul class="security-list">
+              <li>Zero external ports or third-party cloud hops</li>
+              <li>Works completely offline with local folders, YuNet, and OpenVINO CLIP</li>
+              <li>Optional private-CIDR LAN bypass strictly verified on peer socket IP</li>
+            </ul>
+          </article>
+
+          <article class="security-card">
+            <div class="security-card-head">
+              <span class="hw-tag">Option B · Hosted for Remote Family</span>
+              <h3>Hardened Remote Hosting</h3>
+            </div>
+            <p>
+              Want a frame in your parents' home without asking them to install a VPN or sign into an app?
+              Serve the read-only web container over HTTPS behind a reverse proxy, Cloudflare Tunnel, or
+              Tailscale—while keeping the security surface razor-thin.
+            </p>
+            <ul class="security-list">
+              <li><strong>Single-slide exposure only:</strong> Originals, albums, EXIF, and caches never enter the web root; old renders auto-prune</li>
+              <li><strong>256-bit secret URL:</strong> 64-char bearer path with <code>no-store</code>, <code>no-referrer</code>, and <code>noindex/noimageindex</code> headers—rotate anytime to revoke access</li>
+              <li><strong>IP &amp; country allowlist / blocklist:</strong> Lock remote frame and admin routes to approved countries, home IPs, or CIDRs—and block specific regions or ranges outright (returning <code>404</code> to everyone else)</li>
+              <li><strong>Locked-down control panel:</strong> Disabled unless configured; HTTPS-only <code>HttpOnly; SameSite=Strict</code> cookies, strict <code>Origin</code> checks, and rate-limited proxy routes</li>
+            </ul>
+            <div class="policy-preview" aria-label="Example IP and country access policy">
+              <span class="policy-badge allow">ALLOW</span>
+              <code>country: US, CA · cidr: 10.0.0.0/24, 198.51.100.42/32</code>
+              <span class="policy-badge deny">DENY</span>
+              <code>* → 404</code>
+            </div>
+          </article>
+        </div>
+
+        <div class="trust-strip">
+          <div class="trust-item">
+            <strong>Read-only web container</strong>
+            <span>Unprivileged Nginx with <code>no-new-privileges</code> and zero write access to photos or state</span>
+          </div>
+          <div class="trust-item">
+            <strong>No vendor accounts</strong>
+            <span>Your family photos never pass through a frame manufacturer's cloud or ad network</span>
+          </div>
+          <div class="trust-item">
+            <strong>Instant revocation</strong>
+            <span>Rotate <code>secrets/frame_path</code> and the previous frame URL is purged on the next scan</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HARDWARE + DEPLOY -->
+    <section class="section" id="deploy">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">One Server · Two Display Classes</p>
+          <h2>Built for Android Color Screens &amp; Color E-Ink.</h2>
+          <p class="section-sub">
+            Runs out of the box on CPU with Docker Compose v2 on Unraid, Linux, or macOS. Drive vibrant
+            Android color displays and paper-like Color E-Ink frames from the exact same codebase.
+          </p>
+        </div>
+
+        <div class="hardware-grid">
+          <div class="hw-card">
+            <span class="hw-tag">Vibrant · 5-Min Cadence</span>
+            <h3>Android Color Screens</h3>
+            <p>
+              Repurpose inexpensive 1080p Android photo frames or wall-mounted tablets by pointing any
+              fullscreen WebView at <code>/&lt;secret&gt;/kiosk.html</code>. Smooth 30s polling,
+              off-screen JPEG preload, balanced diptychs, age captions, live heartbeat check-ins, and
+              automatic reload when you deploy updates.
+            </p>
+          </div>
+          <div class="hw-card">
+            <span class="hw-tag">Paper-Like · Low Power</span>
+            <h3>Color E-Ink Displays</h3>
+            <p>
+              Tuned out of the box for <code>1600 × 1200</code> Color E-Ink panels (Spectra 6 / Kaleido
+              frames) with hourly rotation and a 65-minute new-photo spotlight. Drops cleanly into any
+              static web widget or Live iframe via <code>/&lt;secret&gt;/</code> with zero logins or app
+              maintenance for family members.
+            </p>
+          </div>
+        </div>
+
+        <div class="deploy-box">
+          <div class="deploy-tabs" role="tablist">
+            <button class="deploy-tab active" role="tab" aria-selected="true" data-tab="quickstart">Quick Start</button>
+            <button class="deploy-tab" role="tab" aria-selected="false" data-tab="lcd">Android Color Screen .env</button>
+            <button class="deploy-tab" role="tab" aria-selected="false" data-tab="eink">Color E-Ink .env</button>
+            <button class="deploy-tab" role="tab" aria-selected="false" data-tab="clip">CLIP Theme Indexer</button>
+          </div>
+          <div class="deploy-code-wrap">
+            <pre><code id="deploy-code">git clone https://github.com/rohanpandula/framefeed.git
+cd framefeed
+./scripts/init.sh
+docker compose up -d --build</code></pre>
+            <button class="copy-btn" id="btn-copy-code" type="button">Copy</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <span class="brand-name">Frame<em>Feed</em></span>
+        <p class="footer-note">
+          Apache 2.0 · Bundled YuNet (MIT) &amp; Cormorant Garamond (SIL OFL 1.1) · Sample slides use synthetic editorial imagery.
+        </p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/rohanpandula/framefeed" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/rohanpandula/framefeed/blob/main/README.md" target="_blank" rel="noopener">Documentation</a>
+        <a href="https://github.com/rohanpandula/framefeed/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

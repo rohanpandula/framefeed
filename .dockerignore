@@ -8,5 +8,6 @@ data
 secrets
 models/clip-visual
 compose.intel.yaml
+site
 tests
 *.pyc
