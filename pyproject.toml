@@ -37,6 +37,9 @@ Issues = "https://github.com/rohanpandula/framefeed/issues"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+framefeed = ["assets/*"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

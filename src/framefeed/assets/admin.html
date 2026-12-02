@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>FrameFeed Control</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+--bg:oklch(0.12 0.008 29);
+--surface:oklch(0.17 0.012 29);
+--surface-raised:oklch(0.22 0.014 29);
+--ink:oklch(0.90 0.008 60);
+--muted:oklch(0.52 0.01 60);
+--primary:oklch(0.68 0.16 45);
+--primary-dim:oklch(0.45 0.10 45);
+--danger:oklch(0.55 0.20 25);
+--success:oklch(0.62 0.10 150);
+--border:oklch(0.25 0.01 29);
+--radius:6px;
+--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+--mono:ui-monospace,"SF Mono","Cascadia Code",monospace;
+}
+html{font-size:16px}
+body{font-family:var(--font);background:var(--bg);color:var(--ink);min-height:100vh;line-height:1.5}
+a{color:var(--primary);text-decoration:none}
+button{font-family:var(--font);cursor:pointer;border:none;background:none;color:inherit}
+input,select{font-family:var(--font);color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:8px 12px;font-size:0.875rem}
+input:focus,select:focus{outline:2px solid var(--primary);outline-offset:1px}
+.mono{font-family:var(--mono)}
+
+/* Login */
+#login-screen{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:1rem}
+.login-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:2rem;width:100%;max-width:320px}
+.login-box h1{font-size:1.25rem;font-weight:600;margin-bottom:0.25rem}
+.login-box p{color:var(--muted);font-size:0.875rem;margin-bottom:1.5rem}
+.login-box input[type=password]{width:100%;margin-bottom:1rem}
+.login-box button[type=submit]{width:100%;background:var(--primary);color:oklch(0.12 0 0);font-weight:600;padding:10px;border-radius:var(--radius);font-size:0.875rem;min-height:44px}
+.login-box button[type=submit]:hover{filter:brightness(1.1)}
+.login-error{color:var(--danger);font-size:0.8125rem;margin-bottom:0.75rem;min-height:1.2em}
+
+/* App shell */
+#app{display:none;max-width:960px;margin:0 auto;padding:1rem}
+header{display:flex;align-items:center;justify-content:space-between;padding:0.75rem 0;border-bottom:1px solid var(--border);margin-bottom:1rem}
+header h1{font-size:1rem;font-weight:600;letter-spacing:-0.01em}
+header h1 span{color:var(--primary)}
+.header-right{display:flex;align-items:center;gap:0.75rem}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.status-dot.ok{background:var(--success)}
+.status-dot.degraded{background:var(--primary)}
+.status-dot.error{background:var(--danger)}
+.btn-logout{font-size:0.75rem;color:var(--muted);padding:4px 8px;border:1px solid var(--border);border-radius:var(--radius)}
+.btn-logout:hover{color:var(--ink);border-color:var(--muted)}
+
+/* Developing tray */
+.tray{position:relative;background:var(--surface);border:2px solid var(--primary-dim);border-radius:var(--radius);overflow:hidden;margin-bottom:1rem;box-shadow:0 0 24px oklch(0.68 0.16 45 / 0.12)}
+.tray img{display:block;width:100%;height:auto;object-fit:contain;max-height:60vh;transition:opacity 300ms ease}
+.tray img.loading{opacity:0.4}
+.tray-label{position:absolute;bottom:0;left:0;right:0;padding:6px 10px;background:oklch(0.12 0.008 29 / 0.85);font-family:var(--mono);font-size:0.6875rem;color:var(--muted);display:flex;justify-content:space-between}
+
+/* Safelight strip */
+.safelight-strip{display:flex;gap:0.75rem;margin-bottom:1rem;flex-wrap:wrap}
+.safelight{display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;min-width:72px}
+.safelight-box{width:48px;height:48px;border-radius:var(--radius);background:var(--surface);border:1px solid var(--border);transition:box-shadow 150ms ease,background 150ms ease}
+.safelight-box.ok{background:oklch(0.20 0.04 150);box-shadow:inset 0 0 12px oklch(0.62 0.10 150 / 0.5),0 0 8px oklch(0.62 0.10 150 / 0.2)}
+.safelight-box.degraded{background:oklch(0.22 0.04 45);box-shadow:inset 0 0 12px oklch(0.68 0.16 45 / 0.5),0 0 8px oklch(0.68 0.16 45 / 0.2)}
+.safelight-box.error{background:oklch(0.20 0.05 25);box-shadow:inset 0 0 12px oklch(0.55 0.20 25 / 0.6),0 0 8px oklch(0.55 0.20 25 / 0.3)}
+.safelight-label{font-family:var(--mono);font-size:0.625rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;text-align:center}
+
+/* Tabs */
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--border);margin-bottom:1rem}
+.tab{padding:8px 16px;font-size:0.8125rem;color:var(--muted);border-bottom:2px solid transparent;transition:color 150ms,border-color 150ms}
+.tab:hover{color:var(--ink)}
+.tab.active{color:var(--ink);border-bottom-color:var(--primary)}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+
+/* Status details */
+.detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0.75rem}
+.detail-item{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px}
+.detail-item dt{font-size:0.6875rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:2px}
+.detail-item dd{font-family:var(--mono);font-size:0.875rem}
+
+/* Settings form */
+.settings-group{margin-bottom:1.5rem}
+.settings-group h3{font-size:0.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.75rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.field{display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem;flex-wrap:wrap}
+.field label{flex:0 0 160px;font-size:0.8125rem;color:var(--ink)}
+.field .control{flex:1;min-width:120px;display:flex;align-items:center;gap:0.5rem}
+.field input[type=number],.field input[type=text]{width:100%;max-width:160px}
+.field select{width:100%;max-width:200px}
+.field .unit{font-family:var(--mono);font-size:0.75rem;color:var(--muted);flex-shrink:0}
+.field .help{font-size:0.6875rem;color:var(--muted);flex-basis:100%;padding-left:160px}
+.field input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary)}
+.field .range-wrap{display:flex;align-items:center;gap:0.5rem;flex:1;min-width:0}
+.field input[type=range]{flex:1;min-width:0;accent-color:var(--primary);height:6px}
+.field .range-val{font-family:var(--mono);font-size:0.8125rem;min-width:48px;text-align:right}
+.field[hidden]{display:none}
+.source-fields{border:0;min-width:0}
+.source-fields select,.source-fields input{min-height:44px}
+.source-fields input{width:100%;max-width:36rem}
+.source-fields .help{color:oklch(0.65 0.01 60)}
+.source-status,.api-link{font-size:0.8125rem;margin-bottom:0.75rem}
+.api-link a{text-decoration:underline;text-underline-offset:0.2em}
+.source-actions{display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap}
+.source-actions .commit-msg,.ops-bar .commit-msg{min-width:10rem}
+
+/* Commit bar */
+.commit-bar{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--border);padding:0.75rem 0;display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap}
+.btn-commit{background:var(--primary);color:oklch(0.12 0 0);font-weight:600;padding:10px 24px;border-radius:var(--radius);font-size:0.875rem;min-height:44px}
+.btn-commit:hover{filter:brightness(1.1)}
+.btn-commit:disabled{opacity:0.5;cursor:not-allowed}
+.btn-secondary{padding:10px 16px;border:1px solid var(--border);border-radius:var(--radius);font-size:0.8125rem;color:var(--muted);min-height:44px}
+.btn-secondary:hover{color:var(--ink);border-color:var(--muted)}
+.btn-secondary:disabled,.ops-bar button:disabled{opacity:0.5;cursor:not-allowed}
+.commit-msg{font-size:0.75rem;color:oklch(0.65 0.01 60);flex:1}
+.commit-msg.error{color:oklch(0.65 0.17 25)}
+.commit-msg.ok{color:var(--success)}
+
+/* Ops bar */
+.ops-bar{display:flex;gap:0.5rem;margin-top:1rem;flex-wrap:wrap}
+.ops-bar button{padding:8px 14px;border:1px solid var(--border);border-radius:var(--radius);font-size:0.75rem;color:var(--muted);min-height:44px}
+.ops-bar button:hover{color:var(--ink);border-color:var(--primary)}
+
+@media(max-width:600px){
+  .field label{flex-basis:100%}
+  .field .help{padding-left:0}
+  .commit-bar .commit-msg{flex-basis:100%}
+  .safelight-strip{gap:0.5rem}
+  .safelight{min-width:60px}
+  .safelight-box{width:40px;height:40px}
+}
+@media(prefers-reduced-motion:reduce){
+  *{transition:none!important}
+}
+</style>
+</head>
+<body>
+
+<div id="login-screen">
+  <form class="login-box" id="login-form">
+    <h1>FrameFeed</h1>
+    <p>Enter the admin password to continue.</p>
+    <div class="login-error" id="login-error"></div>
+    <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" required>
+    <button type="submit">Enter</button>
+  </form>
+</div>
+
+<div id="app">
+  <header>
+    <h1><span>Frame</span>Feed Control</h1>
+    <div class="header-right">
+      <div class="status-dot" id="conn-dot" title="Connection status"></div>
+      <button class="btn-logout" id="btn-logout">Sign out</button>
+    </div>
+  </header>
+
+  <div class="tray" id="tray">
+    <img id="frame-img" alt="Current frame on display">
+    <div class="tray-label">
+      <span id="tray-layout">--</span>
+      <span id="tray-time">--</span>
+    </div>
+  </div>
+
+  <div class="safelight-strip" id="safelights">
+    <div class="safelight"><div class="safelight-box" id="sl-heartbeat"></div><span class="safelight-label">Heartbeat</span></div>
+    <div class="safelight"><div class="safelight-box" id="sl-photos"></div><span class="safelight-label">Photos</span></div>
+    <div class="safelight"><div class="safelight-box" id="sl-detector"></div><span class="safelight-label">Detector</span></div>
+    <div class="safelight"><div class="safelight-box" id="sl-sync"></div><span class="safelight-label">Sync</span></div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" role="tab" data-tab="status" aria-selected="true">Status</button>
+    <button class="tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
+  </div>
+
+  <div class="tab-panel active" id="panel-status" role="tabpanel">
+    <dl class="detail-item" id="display-checkin" style="margin-bottom:.75rem">
+      <dt>Display screen</dt>
+      <dd id="display-checkin-text" aria-live="polite">Waiting for the first check-in</dd>
+      <p class="source-status" id="display-checkin-time" style="margin:0"></p>
+    </dl>
+    <button class="btn-secondary" id="edit-current-crop" type="button" style="margin-bottom:.75rem">Adjust current crop</button>
+    <section id="crop-editor" class="detail-item" hidden style="margin-bottom:.75rem">
+      <div class="source-actions">
+        <label for="crop-photo-choice">Photo</label>
+        <select id="crop-photo-choice"></select>
+      </div>
+      <canvas id="crop-preview" aria-label="Preview of the crop" style="max-width:100%;max-height:50vh;width:auto;height:auto;margin:.75rem auto;background:#111" hidden></canvas>
+      <fieldset id="crop-edit-fields" class="source-fields" disabled>
+        <label class="field"><span>Zoom</span><input id="crop-zoom" type="range" min="1" max="3" value="1" step=".01"><output id="crop-zoom-value" for="crop-zoom">1.00×</output></label>
+        <label class="field"><span>Left / right</span><input id="crop-x" type="range" min="0" max="1" value=".5" step=".01"></label>
+        <label class="field"><span>Up / down</span><input id="crop-y" type="range" min="0" max="1" value=".5" step=".01"></label>
+        <div class="source-actions">
+          <button class="btn-commit" id="crop-save" type="button">Save crop</button>
+          <button class="btn-secondary" id="crop-reset" type="button">Reset to auto</button>
+        </div>
+      </fieldset>
+      <p id="crop-feedback" class="commit-msg" role="status" style="margin-top:.5rem"></p>
+    </section>
+    <dl class="detail-grid" id="status-grid"></dl>
+    <div class="ops-bar">
+      <button id="btn-scan">Scan now</button>
+      <button id="btn-sync" hidden>Sync album</button>
+      <span class="commit-msg" id="ops-message" role="status"></span>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="panel-settings" role="tabpanel">
+    <p class="api-link"><a href="/admin/api/openapi.json" target="_blank" rel="noopener">OpenAPI schema</a></p>
+    <form id="source-form" class="settings-group" autocomplete="off">
+      <h3>Photo source</h3>
+      <p class="source-status" id="source-status">Loading photo source…</p>
+      <fieldset class="source-fields" id="source-fields" disabled>
+        <div class="field">
+          <label for="source-mode">Source</label>
+          <div class="control">
+            <select id="source-mode">
+              <option value="local">Local folder</option>
+              <option value="icloud">Apple Shared Album</option>
+            </select>
+          </div>
+        </div>
+        <div class="field" id="source-album-field" hidden>
+          <label for="source-album-url">Shared Album link</label>
+          <div class="control">
+            <input id="source-album-url" type="password" inputmode="url" autocomplete="new-password"
+                   aria-describedby="source-album-help" spellcheck="false" autocapitalize="off">
+          </div>
+          <span class="help" id="source-album-help"></span>
+        </div>
+        <div class="source-actions">
+          <button class="btn-commit" id="btn-save-source" type="submit" disabled>Save photo source</button>
+          <span class="commit-msg" id="source-message" role="status"></span>
+        </div>
+      </fieldset>
+    </form>
+    <p class="source-status" id="settings-status" role="status">Loading settings…</p>
+    <form id="settings-form"></form>
+    <div class="commit-bar" id="commit-bar" style="display:none">
+      <button class="btn-commit" id="btn-save" type="submit" form="settings-form">Save changes</button>
+      <button class="btn-secondary" id="btn-reset" type="button">Discard edits</button>
+      <span class="commit-msg" id="commit-msg" role="status"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+var $=function(s){return document.querySelector(s)};
+var $$=function(s){return document.querySelectorAll(s)};
+var state={schema:[],values:{},dirty:false,saving:false,loading:false,source:null,
+  sourceDirty:false,sourceBusy:false};
+var pollTimer=null;
+
+function api(method,path,body){
+  var opts={method:method,headers:{"Content-Type":"application/json"},credentials:"same-origin"};
+  if(body)opts.body=JSON.stringify(body);
+  return fetch(path,opts).then(function(r){
+    if(r.status===401){showLogin();throw new Error("unauthorized")}
+    return r.json().then(function(d){if(!r.ok)throw new Error(d.error||r.statusText);return d});
+  });
+}
+
+function showLogin(){
+  $("#login-screen").style.display="flex";
+  $("#app").style.display="none";
+  $("#source-album-url").value="";
+  state.schema=[];
+  state.dirty=false;
+  $("#settings-form").textContent="";
+  $("#settings-status").textContent="Loading settings…";
+  $("#commit-bar").style.display="none";
+  state.source=null;
+  state.sourceDirty=false;
+  $("#source-status").textContent="Loading photo source…";
+  $("#source-fields").disabled=true;
+  if(pollTimer){clearInterval(pollTimer);pollTimer=null}
+}
+function showApp(){$("#login-screen").style.display="none";$("#app").style.display="block";startPolling()}
+
+function fmtTime(ts){if(!ts)return"--";var d=new Date(ts*1000);return d.toLocaleString()}
+function fmtAge(ts){if(!ts)return"--";var s=Math.floor(Date.now()/1000-ts);if(s<60)return s+"s ago";if(s<3600)return Math.floor(s/60)+"m ago";if(s<86400)return Math.floor(s/3600)+"h ago";return Math.floor(s/86400)+"d ago"}
+
+function setStatus(boxId,level){var el=$("#"+boxId);el.className="safelight-box"+(level?" "+level:"")}
+
+function feedback(id,message,level){
+  var element=$("#"+id);
+  element.textContent=message;
+  element.className="commit-msg"+(level?" "+level:"");
+}
+
+function updateSourceFields(){
+  var icloud=$("#source-mode").value==="icloud";
+  var configured=state.source&&state.source.mode==="icloud"&&state.source.configured;
+  $("#source-fields").disabled=!state.source||state.sourceBusy;
+  $("#source-album-field").hidden=!icloud;
+  $("#source-album-url").required=icloud&&!configured;
+  $("#source-album-help").textContent=configured?
+    "Leave blank to keep the saved link.":"Use the Public Website link from the Shared Album settings.";
+  $("#btn-save-source").disabled=!state.sourceDirty||state.sourceBusy;
+}
+
+function renderSource(source){
+  state.source=source;
+  $("#source-mode").value=source.mode;
+  $("#source-status").textContent=source.mode==="local"?"Current source: mounted local folder.":
+    source.configured?"Current source: Apple Shared Album.":"Apple Shared Album needs a link.";
+  $("#btn-sync").hidden=source.mode!=="icloud"||!source.configured;
+  updateSourceFields();
+}
+
+var cropSession = null;
+var cropImage = null;
+var cropDrafts = Object.create(null);
+var cropDefault = {x:.5, y:.5, zoom:1};
+
+function showDisplayHealth(display) {
+  if (!display) return;
+  var labels = {
+    waiting_for_first_checkin: "Waiting for the first check-in",
+    current: "Showing the current slide",
+    updating: "A new slide is available",
+    behind: "Still showing an older slide",
+    no_recent_checkin: "No recent check-in"
+  };
+  $("#display-checkin-text").textContent = labels[display.status] || "Check-in pending";
+  $("#display-checkin-time").textContent = display.checked_at ?
+    "Last seen " + fmtAge(display.checked_at) :
+    "Reload the kiosk page on the display to start check-ins.";
+}
+
+function cropInputs() {
+  return {x:Number($("#crop-x").value), y:Number($("#crop-y").value), zoom:Number($("#crop-zoom").value)};
+}
+
+function cropNotice(message, error) {
+  $("#crop-feedback").textContent = message;
+  $("#crop-feedback").className = "commit-msg" + (error ? " error" : "");
+}
+
+function drawCropPreview() {
+  if (!cropImage) return;
+  var input = cropInputs(), sheet = $("#crop-preview");
+  var width = cropImage.naturalWidth, height = cropImage.naturalHeight;
+  var aspect = cropSession.paired ? width / height : cropSession.width / cropSession.height;
+  var cropWidth = Math.min(width, height * aspect) / input.zoom, cropHeight = cropWidth / aspect;
+  var left = Math.min(Math.max(input.x * width - cropWidth / 2, 0), width - cropWidth);
+  var top = Math.min(Math.max(input.y * height - cropHeight / 2, 0), height - cropHeight);
+  sheet.width = Math.max(1, Math.min(760, Math.round(450 * aspect)));
+  sheet.height = Math.max(1, Math.round(sheet.width / aspect));
+  sheet.getContext("2d").drawImage(cropImage, left, top, cropWidth, cropHeight, 0, 0, sheet.width, sheet.height);
+  $("#crop-zoom-value").textContent = input.zoom.toFixed(2) + "×";
+  cropDrafts[$("#crop-photo-choice").value] = input;
+}
+
+function loadCropPhoto() {
+  if (!cropSession) return;
+  var key = $("#crop-photo-choice").value;
+  var photo = cropSession.photos.find(function(item) { return item.id === key; });
+  if (!photo) return;
+  cropImage = null;
+  $("#crop-edit-fields").disabled = true;
+  $("#crop-preview").hidden = true;
+  var crop = cropDrafts[key] || photo.saved || cropDefault;
+  $("#crop-x").value = crop.x;
+  $("#crop-y").value = crop.y;
+  $("#crop-zoom").value = crop.zoom;
+  cropNotice("Loading preview…", false);
+  var image = new Image();
+  image.onload = function() {
+    if ($("#crop-photo-choice").value !== key) return;
+    cropImage = image;
+    drawCropPreview();
+    $("#crop-preview").hidden = false;
+    $("#crop-edit-fields").disabled = false;
+    cropNotice(photo.saved ? "Saved crop" : "Adjust the preview, then save.", false);
+  };
+  image.onerror = function() {
+    if ($("#crop-photo-choice").value === key) cropNotice("This photo could not be previewed.", true);
+  };
+  image.src = "/admin/api/crop/image/" + encodeURIComponent(key);
+}
+
+$("#edit-current-crop").addEventListener("click", function() {
+  var editor = $("#crop-editor"), selector = $("#crop-photo-choice");
+  if (!editor.hidden) {
+    editor.hidden = true;
+    this.textContent = "Adjust current crop";
+    return;
+  }
+  editor.hidden = false;
+  this.textContent = "Close crop editor";
+  selector.disabled = true;
+  selector.replaceChildren();
+  cropDrafts = Object.create(null);
+  cropImage = cropSession = null;
+  $("#crop-preview").hidden = true;
+  $("#crop-edit-fields").disabled = true;
+  cropNotice("Loading the current slide…", false);
+  api("GET", "/admin/api/crop").then(function(data) {
+    if (!data.photos.length) {
+      cropNotice("No current slide is available.", true);
+      return;
+    }
+    cropSession = data;
+    data.photos.forEach(function(photo) { selector.add(new Option(photo.label, photo.id)); });
+    selector.disabled = data.photos.length < 2;
+    loadCropPhoto();
+  }).catch(function() { cropNotice("Could not load the current slide.", true); });
+});
+
+$("#crop-photo-choice").addEventListener("change", loadCropPhoto);
+["#crop-x", "#crop-y", "#crop-zoom"].forEach(function(key) {
+  $(key).addEventListener("input", drawCropPreview);
+});
+
+function storeCrop(reset) {
+  if (!cropImage || !cropSession) return;
+  var key = $("#crop-photo-choice").value, input = reset ? null : cropInputs();
+  var session = cropSession, fields = $("#crop-edit-fields");
+  var selector = $("#crop-photo-choice");
+  fields.disabled = selector.disabled = true;
+  api("PATCH", "/admin/api/crop", {id:key, crop:input}).then(function(result) {
+    if (session !== cropSession) return;
+    session.photos.find(function(photo) { return photo.id === key; }).saved = result.saved;
+    if (reset) {
+      $("#crop-x").value = cropDefault.x;
+      $("#crop-y").value = cropDefault.y;
+      $("#crop-zoom").value = cropDefault.zoom;
+      drawCropPreview();
+    }
+    cropNotice(reset ? "Automatic cropping restored." : "Crop saved for this photo.", false);
+    poll();
+  }).catch(function(error) {
+    if (session === cropSession) cropNotice(error.message || "Crop could not be saved.", true);
+  }).finally(function() {
+    if (session !== cropSession) return;
+    fields.disabled = false;
+    selector.disabled = session.photos.length < 2;
+  });
+}
+
+$("#crop-save").addEventListener("click", function() { storeCrop(false); });
+$("#crop-reset").addEventListener("click", function() { storeCrop(true); });
+
+function updateStatus(data){
+  showDisplayHealth(data.display);
+  var h=data.health||{};
+  var s=data.state||{};
+  var c=data.config||{};
+  var hb=parseFloat(h.heartbeat||0);
+  var maxAge=Math.max((c.scan_interval_seconds||300)*3,900);
+  var now=Date.now()/1000;
+  setStatus("sl-heartbeat",hb&&(now-hb<maxAge)?(h.status==="ok"?"ok":"degraded"):(hb?"error":""));
+  setStatus("sl-photos",(s.photo_count||0)>0?"ok":"error");
+  var det=c.face_detector||"none";
+  setStatus("sl-detector",det==="none"?"degraded":"ok");
+  var syncTs=parseFloat(s.last_album_sync||0);
+  if(syncTs){var syncAge=now-syncTs;var syncMax=(c.album_sync_interval_seconds||900)*3;setStatus("sl-sync",syncAge<syncMax?"ok":"degraded")}else{setStatus("sl-sync","")}
+  $("#conn-dot").className="status-dot ok";
+  var img=$("#frame-img");
+  var frameUrl=data.frame_url+"?revision="+encodeURIComponent(s.published_frame||"");
+  if(s.published_frame&&img.getAttribute("src")!==frameUrl){
+    img.classList.add("loading");
+    img.onload=function(){img.classList.remove("loading")};
+    img.onerror=function(){img.classList.remove("loading");img.removeAttribute("src")};
+    img.src=frameUrl;
+  }
+  $("#tray-layout").textContent=s.published_layout||"--";
+  $("#tray-time").textContent=s.published_at?fmtAge(s.published_at):"--";
+  var grid=$("#status-grid");
+  grid.innerHTML="";
+  var items=[
+    ["Status",h.status||"--"],["Photos",s.photo_count||0],
+    ["Heartbeat",fmtAge(hb)],["Last success",fmtAge(parseFloat(h.last_success||0))],
+    ["Published mode",s.published_mode||"--"],["Layout",s.published_layout||"--"],
+    ["Detector",c.face_detector||"--"],["Advanced crop",c.advanced_crop?"Yes":"No"],
+    ["Batch mode",c.batch_mode||"--"],["Frame",c.width+"x"+c.height],
+    ["Rotation",c.rotation_degrees+"deg"],["Quality",c.jpeg_quality],
+  ];
+  if(h.last_error)items.push(["Last error",h.last_error]);
+  items.forEach(function(it){
+    var dl=document.createElement("div");dl.className="detail-item";
+    dl.innerHTML="<dt>"+it[0]+"</dt><dd>"+it[1]+"</dd>";
+    grid.appendChild(dl);
+  });
+}
+
+function buildSettingsForm(schema,values){
+  var form=$("#settings-form");
+  form.innerHTML="";
+  var groups={};
+  schema.forEach(function(f){if(!groups[f.group])groups[f.group]=[];groups[f.group].push(f)});
+  Object.keys(groups).forEach(function(g){
+    var div=document.createElement("div");div.className="settings-group";
+    div.innerHTML="<h3>"+g+"</h3>";
+    groups[g].forEach(function(f){
+      var row=document.createElement("div");row.className="field";
+      var val=values[f.key];
+      var html="<label for='f-"+f.key+"'>"+f.label+"</label><div class='control'>";
+      if(f.type==="bool"){
+        html+="<input type='checkbox' id='f-"+f.key+"' data-key='"+f.key+"'"+(val?" checked":"")+">";
+      }else if(f.type==="choice"){
+        html+="<select id='f-"+f.key+"' data-key='"+f.key+"'>";
+        f.choices.forEach(function(c){html+="<option value='"+c+"'"+(String(val)===String(c)?" selected":"")+">"+c+"</option>"});
+        html+="</select>";
+      }else if(f.type==="int"||f.type==="float"){
+        var step=f.type==="float"?"0.01":"1";
+        var mn=f.min!==undefined?f.min:"";
+        var mx=f.max!==undefined?f.max:"";
+        html+="<div class='range-wrap'><input type='range' id='r-"+f.key+"' data-key='"+f.key+"' aria-label='"+f.label+" slider' min='"+mn+"' max='"+mx+"' step='"+step+"' value='"+val+"'><input type='number' required id='f-"+f.key+"' data-key='"+f.key+"' min='"+mn+"' max='"+mx+"' step='"+step+"' value='"+val+"' style='max-width:80px'><span class='range-val' id='rv-"+f.key+"'>"+val+"</span></div>";
+        if(f.unit)html+="<span class='unit'>"+f.unit+"</span>";
+      }else{
+        html+="<input type='text' id='f-"+f.key+"' data-key='"+f.key+"' value='"+val+"'>";
+      }
+      html+="</div>";
+      if(f.help)html+="<span class='help'>"+f.help+"</span>";
+      row.innerHTML=html;
+      div.appendChild(row);
+    });
+    form.appendChild(div);
+  });
+}
+
+function changedSettings(){
+  var vals={};
+  state.schema.forEach(function(field){
+    var el=$("#f-"+field.key);
+    var value=el.value;
+    if(field.type==="bool")value=el.checked;
+    if(field.type==="choice")value=field.choices[el.selectedIndex];
+    if(el.type==="number")value=el.valueAsNumber;
+    if(value!==state.values[field.key])vals[field.key]=value;
+  });
+  return vals;
+}
+
+function setSettings(config){
+  state.values=config;
+  buildSettingsForm(state.schema,config);
+  $("#settings-status").textContent="";
+}
+
+function loadSettings(){
+  if(state.loading)return;
+  state.loading=true;
+  api("GET","/admin/api/config").then(function(config){
+    state.schema=config.schema;
+    setSettings(config.values);
+    state.loading=false;
+  }).catch(function(){
+    state.loading=false;
+    $("#settings-status").textContent="Could not load settings. Retrying…";
+  });
+}
+
+function startPolling(){
+  if(pollTimer)clearInterval(pollTimer);
+  poll();
+  pollTimer=setInterval(poll,30000);
+}
+
+function poll(){
+  api("GET","/admin/api/status").then(function(d){
+    if(!d.authenticated){showLogin();return}
+    updateStatus(d);
+    if(!state.sourceDirty&&!state.sourceBusy)renderSource(d.source);
+    if(!state.schema.length){loadSettings()}
+    else if(!state.dirty&&!state.saving&&state.schema.some(function(f){
+      return d.config[f.key]!==state.values[f.key];
+    })){
+      setSettings(d.config);
+    }
+  }).catch(function(){
+    $("#conn-dot").className="status-dot error";
+  });
+}
+
+$("#login-form").addEventListener("submit",function(e){
+  e.preventDefault();
+  var pw=$("#login-password").value;
+  $("#login-error").textContent="";
+  api("POST","/admin/api/login",{password:pw}).then(function(){
+    $("#login-password").value="";
+    showApp();
+  }).catch(function(err){
+    $("#login-error").textContent=err.message||"Login failed";
+  });
+});
+
+$("#btn-logout").addEventListener("click",function(){
+  api("POST","/admin/api/logout").then(function(){showLogin()}).catch(function(){showLogin()});
+});
+
+$$(".tab").forEach(function(t){
+  t.addEventListener("click",function(){
+    $$(".tab").forEach(function(x){x.classList.remove("active");x.setAttribute("aria-selected","false")});
+    t.classList.add("active");t.setAttribute("aria-selected","true");
+    $$(".tab-panel").forEach(function(p){p.classList.remove("active")});
+    $("#panel-"+t.getAttribute("data-tab")).classList.add("active");
+  });
+});
+
+$("#source-form").addEventListener("input",function(e){
+  if(e.target.id==="source-mode"&&e.target.value==="local")$("#source-album-url").value="";
+  state.sourceDirty=$("#source-mode").value!==state.source.mode||!!$("#source-album-url").value.trim();
+  feedback("source-message","");
+  updateSourceFields();
+});
+
+$("#source-form").addEventListener("submit",function(e){
+  e.preventDefault();
+  if(state.sourceBusy||!state.sourceDirty)return;
+  var body={mode:$("#source-mode").value};
+  var link=$("#source-album-url").value.trim();
+  if(body.mode==="icloud"&&link)body.album_url=link;
+  state.sourceBusy=true;
+  updateSourceFields();
+  feedback("source-message","Saving…");
+  api("PUT","/admin/api/source",body).then(function(source){
+    $("#source-album-url").value="";
+    state.sourceDirty=false;
+    state.sourceBusy=false;
+    renderSource(source);
+    feedback("source-message","Photo source saved.","ok");
+    poll();
+  }).catch(function(err){
+    state.sourceBusy=false;
+    updateSourceFields();
+    feedback("source-message",err.message||"Could not save the photo source.","error");
+  });
+});
+
+$("#settings-form").addEventListener("input",function(e){
+  var el=e.target;
+  var key=el.getAttribute("data-key");
+  if(!key)return;
+  var valueLabel=$("#rv-"+key);
+  if(valueLabel)valueLabel.textContent=el.value;
+  var paired=el.type==="range"?$("#f-"+key):el.type==="number"?$("#r-"+key):null;
+  if(paired)paired.value=el.value;
+  state.dirty=Object.keys(changedSettings()).length>0;
+  $("#commit-bar").style.display=state.dirty?"flex":"none";
+  $("#btn-save").disabled=!state.dirty;
+  $("#btn-reset").disabled=!state.dirty;
+  feedback("commit-msg","");
+});
+
+function setSaving(saving){
+  state.saving=saving;
+  $$("#settings-form [data-key],#btn-save,#btn-reset").forEach(function(el){el.disabled=saving});
+}
+
+$("#settings-form").addEventListener("submit",function(e){
+  e.preventDefault();
+  if(!state.dirty||state.saving)return;
+  var values=changedSettings();
+  setSaving(true);
+  feedback("commit-msg","Saving…");
+  api("PATCH","/admin/api/config",values).then(function(d){
+    state.dirty=false;
+    setSaving(false);
+    setSettings(d.values);
+    $("#btn-save").disabled=true;
+    $("#btn-reset").disabled=true;
+    feedback("commit-msg","Saved. Changes apply on the next scan.","ok");
+    poll();
+  }).catch(function(err){
+    setSaving(false);
+    feedback("commit-msg",err.message||"Could not save settings.","error");
+  });
+});
+
+$("#btn-reset").addEventListener("click",function(){
+  setSettings(state.values);
+  state.dirty=false;
+  $("#commit-bar").style.display="none";
+});
+
+function addOperation(buttonId,operation,confirmation){
+  var button=$("#"+buttonId);
+  button.addEventListener("click",function(){
+    button.disabled=true;
+    feedback("ops-message","Sending…");
+    api("POST","/admin/api/ops/"+operation).then(function(){
+      button.disabled=false;
+      feedback("ops-message",confirmation,"ok");
+      setTimeout(poll,2000);
+    }).catch(function(err){
+      button.disabled=false;
+      feedback("ops-message",err.message||"Could not queue the operation.","error");
+    });
+  });
+}
+
+addOperation("btn-scan","scan","Scan queued.");
+addOperation("btn-sync","sync","Album sync queued.");
+
+api("GET","/admin/api/status").then(function(d){
+  if(d.authenticated){showApp()}else{showLogin()}
+}).catch(function(){showLogin()});
+})();
+</script>
+</body>
+</html>

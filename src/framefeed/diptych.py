@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import ExifTags, Image, ImageOps, ImageStat
+from PIL import ExifTags, Image, ImageDraw, ImageOps, ImageStat
 
+from .age_captions import draw_age_caption
+from .frameops import crop_box
 from .matte import trim_white_matte
 from .theme import INDEX_DIR, INDEX_NAME, ThemeIndex, theme_key
 
@@ -96,9 +98,12 @@ class DiptychPicker:
 
     @classmethod
     def from_environment(cls, state_dir: Path | None = None) -> DiptychPicker | None:
-        if os.getenv("FRAME_DIPTYCH_ENABLED") != "1":
-            return None
+        enabled = os.getenv("FRAME_DIPTYCH_ENABLED", "").strip().lower()
         birth = os.getenv("FRAME_DIPTYCH_BIRTH_DATE", "").strip()
+        if enabled in {"0", "false", "no"}:
+            return None
+        if enabled not in {"1", "true", "yes"} and not birth:
+            return None
         index = ThemeIndex(state_dir / INDEX_DIR / INDEX_NAME) if state_dir is not None else None
         return cls(date.fromisoformat(birth) if birth else None, index)
 
@@ -236,25 +241,44 @@ def render_diptych(
     quality: int,
     *,
     trim_matte: bool = False,
+    saved_crops: tuple[dict[str, float] | None, dict[str, float] | None] = (None, None),
+    age_labels: tuple[str, str] = ("", ""),
 ) -> str:
     pictures = []
-    for path in (first, second):
+    for path, saved in zip((first, second), saved_crops, strict=True):
         with Image.open(path) as photo:
             image = oriented(photo, rotation)
-            pictures.append(trim_white_matte(image) if trim_matte else image)
+        if saved is not None:
+            image = image.crop(crop_box(*image.size, image.width / image.height, saved))
+        elif trim_matte:
+            image = trim_white_matte(image)
+        pictures.append(image)
     margin = max(8, round(height * 0.025))
     gap = max(8, round(height * 0.018))
     aspects = [picture.width / picture.height for picture in pictures]
-    row_height = min(height - 2 * margin, int((width - 2 * margin - gap) / sum(aspects)))
+    caption_height = max(20, round(height * 0.061)) if any(age_labels) else 0
+    row_height = min(
+        height - 2 * margin - caption_height,
+        int((width - 2 * margin - gap) / sum(aspects)),
+    )
     row_widths = [max(1, int(row_height * aspect)) for aspect in aspects]
     colors = [ImageStat.Stat(picture.resize((12, 12))).mean for picture in pictures]
     background = tuple(round(15 + (a + b) * 0.12) for a, b in zip(*colors, strict=True))
     canvas = Image.new("RGB", (width, height), background)
     x = (width - sum(row_widths) - gap) // 2
-    y = (height - row_height) // 2
-    for picture, tile_width in zip(pictures, row_widths, strict=True):
+    y = (height - row_height - caption_height) // 2
+    draw = ImageDraw.Draw(canvas)
+    for picture, tile_width, label in zip(pictures, row_widths, age_labels, strict=True):
         tile = picture.resize((tile_width, row_height), Image.Resampling.LANCZOS)
         canvas.paste(tile, (x, y))
+        draw_age_caption(
+            draw,
+            label,
+            x + tile_width / 2,
+            y + row_height + caption_height / 2,
+            tile_width,
+            caption_height,
+        )
         x += tile_width + gap
 
     destination.parent.mkdir(parents=True, exist_ok=True)
