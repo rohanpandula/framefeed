@@ -4,7 +4,9 @@
 [![Latest release](https://img.shields.io/github/v/release/rohanpandula/framefeed)](https://github.com/rohanpandula/framefeed/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**A self-hosted, editorial photo curator for e-paper and LCD wall frames.**
+**A self-hosted, editorial photo curator for Android Color Screens and Color E-Ink wall frames.**
+
+**[Live Project Site & Interactive Demo →](https://rohanpandula.github.io/framefeed/)**
 
 Most digital photo frames stop at uploading—then leave you with awkward portrait crops, vendor clouds, and a chaotic random shuffle. FrameFeed runs on your own server, treats your wall display like a living family album, and serves a single pre-rendered slide over a lightweight web page so any e-paper display, Android kiosk frame, or tablet can show it without an account or proprietary app.
 
