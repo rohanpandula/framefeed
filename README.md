@@ -116,14 +116,14 @@ The default output (`1600 × 1200`, 1-hour rotation) is tuned for the reTerminal
 ### Apple Shared Album Sync
 Turn on **Public Website** for an album in Apple Photos and save the `icloud.com/sharedalbum` link in `secrets/icloud_shared_album_url` (or configure it through the admin panel). The worker mirrors the largest derivatives anonymously into a writable photo directory. See [Apple Shared Albums and privacy](docs/apple-shared-albums.md) for sync timing and privacy trade-offs.
 
-### Theme-Matched Diptychs & Then-and-Now (CLIP via OpenVINO)
-Palette and framing matching work immediately with `FRAME_DIPTYCH_ENABLED=1`. Adding the optional OpenVINO CLIP visual encoder (`ViT-B-32`, ~352 MB) lets FrameFeed match subjects and scenes—and unlocks early-vs-recent then-and-now comparisons when `FRAME_DIPTYCH_BIRTH_DATE` is set.
+### Theme-Matched Diptychs & Then-and-Now (CLIP / SigLIP 2 via OpenVINO)
+Palette and framing matching work immediately with `FRAME_DIPTYCH_ENABLED=1`. Adding an optional OpenVINO OpenCLIP / **SigLIP 2** visual encoder lets FrameFeed match subjects, settings, and framing—and unlocks early-vs-recent then-and-now comparisons when `FRAME_DIPTYCH_BIRTH_DATE` is set.
 
-1. Point `FRAME_DIPTYCH_MODEL_DIR` at an existing Immich `ViT-B-32__openai/visual` cache, or download the model locally:
+1. Point `FRAME_DIPTYCH_MODEL_DIR` at an existing Immich visual model cache (for example `ViT-SO400M-16-SigLIP2-384__webli/visual` for highest quality on an Intel GPU, or `ViT-B-16-SigLIP2-256__webli/visual` / `ViT-B-32__openai/visual` for lightweight CPU use), or download `ViT-B-16-SigLIP2-256` locally (~370 MB):
 
    ```bash
    mkdir -p models/clip-visual
-   model_url=https://huggingface.co/immich-app/ViT-B-32__openai/resolve/a857c8de2c07bbcfa6646adfcf31b798845afa1e/visual
+   model_url=https://huggingface.co/immich-app/ViT-B-16-SigLIP2-256__webli/resolve/main/visual
    curl -fL "$model_url/model.onnx" -o models/clip-visual/model.onnx
    curl -fL "$model_url/preprocess_cfg.json" -o models/clip-visual/preprocess_cfg.json
    ```
@@ -135,7 +135,7 @@ Palette and framing matching work immediately with `FRAME_DIPTYCH_ENABLED=1`. Ad
    docker compose -f compose.yaml -f compose.themes.yaml logs -f themes
    ```
 
-Runs on CPU by default and supports Intel GPU acceleration—see the [diptych themes guide](docs/diptych-themes.md).
+The indexer respects `preprocess_cfg.json` (including SigLIP 2's `resize_mode: "squash"`), automatically invalidates the embedding cache when you swap models, caches compiled OpenVINO GPU graphs, and auto-calibrates `then_and_now` cosine thresholds across encoders. Runs on CPU by default and supports Intel GPU acceleration—see the [diptych themes guide](docs/diptych-themes.md).
 
 ### Admin Control Panel & Manual Crop Editor
 The built-in control panel stays off unless you configure at least one of:

@@ -16,10 +16,20 @@ EARLY_DAYS = 56
 RECENT_DAYS = 60
 MIN_GAP_DAYS = 90
 MIN_SIMILARITY = 0.70
+MIN_ABSOLUTE_SIMILARITY = 0.45
+CALIBRATION_MIN_PAIRS = 25
 INTERVAL_SLOTS = 12
 FEATURE_HISTORY = 96
 SHORTLIST_SIZE = 96
 TOP_POOL = 12
+
+
+def similarity_threshold(gap_similarities: np.ndarray) -> float:
+    """Adapt the match floor to the encoder's cosine spread (OpenAI CLIP vs SigLIP 2)."""
+    if gap_similarities.size < CALIBRATION_MIN_PAIRS:
+        return MIN_SIMILARITY
+    p90 = float(np.percentile(gap_similarities, 90))
+    return min(MIN_SIMILARITY, max(MIN_ABSOLUTE_SIMILARITY, p90))
 
 Photo = dict[str, Any]
 Pair = tuple[Photo, Photo]
@@ -111,7 +121,11 @@ def choose_then_and_now(
     ).T
     early_days = np.array([row[1] for row in early_items])
     recent_days = np.array([row[1] for row in recent_items])
-    valid = (similarities >= MIN_SIMILARITY) & (recent_days - early_days[:, None] >= MIN_GAP_DAYS)
+    gap_mask = recent_days - early_days[:, None] >= MIN_GAP_DAYS
+    if not gap_mask.any():
+        return None
+    threshold = similarity_threshold(similarities[gap_mask])
+    valid = gap_mask & (similarities >= threshold)
     rows, columns = np.where(valid)
     if not len(rows):
         return None

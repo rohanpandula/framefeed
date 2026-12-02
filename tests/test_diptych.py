@@ -14,6 +14,8 @@ from framefeed.diptych import (
 )
 from framefeed.matte import white_matte_box
 from framefeed.theme import ThemeIndex, theme_key
+from framefeed.then_and_now import MIN_ABSOLUTE_SIMILARITY, MIN_SIMILARITY, similarity_threshold
+from scripts.index_diptych_themes import preprocess_image, save_index
 
 BIRTH = date(2001, 1, 1)
 
@@ -114,3 +116,45 @@ def test_narrow_white_matte_fills_frame_without_changing_original(tmp_path):
         assert frame.getpixel((0, 500))[0] > 240
     ImageDraw.Draw(photo).rectangle((0, 0, 44, 1079), fill="navy")
     assert white_matte_box(photo) == (0, 0, *photo.size)
+
+
+def test_theme_index_invalidates_when_model_signature_changes(tmp_path):
+    index_path = tmp_path / "themes.npz"
+    save_index(index_path, 0, {"k1": np.ones(4, dtype=np.float32)}, "sig-old")
+    index = ThemeIndex(index_path)
+    assert "k1" in index.load(0, model_signature="sig-old")
+    assert index.load(0, model_signature="sig-new") == {}
+    assert "k1" in index.load(0)
+
+
+def test_preprocess_image_honors_siglip2_squash_and_clip_shortest():
+    image = Image.new("RGB", (200, 400), "white")
+    ImageDraw.Draw(image).rectangle((0, 0, 199, 60), fill="red")
+    squash_cfg = {
+        "size": [384, 384],
+        "mean": [0.5, 0.5, 0.5],
+        "std": [0.5, 0.5, 0.5],
+        "interpolation": "bicubic",
+        "resize_mode": "squash",
+    }
+    squashed = preprocess_image(image, squash_cfg)
+    assert squashed.shape == (1, 3, 384, 384)
+    # Top red band is preserved under squash (not center-cropped away).
+    assert squashed[0, 0, 5, 192] > 0.8 and squashed[0, 1, 5, 192] < -0.5
+
+    shortest_cfg = {**squash_cfg, "size": [224, 224], "resize_mode": "shortest"}
+    cropped = preprocess_image(image, shortest_cfg)
+    assert cropped.shape == (1, 3, 224, 224)
+    # Top red band is center-cropped away under shortest.
+    assert cropped[0, 1, 5, 112] > 0.8
+
+
+def test_then_and_now_similarity_threshold_adapts_across_encoders():
+    assert similarity_threshold(np.array([0.8, 0.9])) == MIN_SIMILARITY
+    openai_like = np.linspace(0.55, 0.85, 100)
+    assert similarity_threshold(openai_like) == MIN_SIMILARITY
+    siglip2_like = np.linspace(0.20, 0.60, 100)
+    adapted = similarity_threshold(siglip2_like)
+    assert MIN_ABSOLUTE_SIMILARITY <= adapted < MIN_SIMILARITY
+    very_low = np.linspace(0.05, 0.30, 100)
+    assert similarity_threshold(very_low) == MIN_ABSOLUTE_SIMILARITY
