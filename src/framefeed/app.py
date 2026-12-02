@@ -38,6 +38,7 @@ from PIL import ExifTags, Image, ImageFilter, ImageOps
 from pillow_heif import register_heif_opener
 
 from framefeed import crop_v2
+from framefeed.access import AccessPolicy, render_nginx_access_conf
 from framefeed.kiosk import KIOSK_VERSION, kiosk_html
 
 from .age_captions import CAPTION_VERSION, age_caption
@@ -1515,6 +1516,8 @@ class Worker:
         self.source_path = config.state_dir / "photo-source.json"
         self.analysis_path = config.state_dir / "image-analysis.jsonl"
         self.overrides_path = config.state_dir / "config-overrides.json"
+        self.access_policy_path = config.state_dir / "access-policy.json"
+        self.base_access_policy = AccessPolicy.from_environment()
         self.overrides = load_overrides(self.overrides_path)
         self.config = config_with_overrides(self.base_config, self.overrides)
         self.analysis_version = analysis_version(self.config)
@@ -1553,6 +1556,53 @@ class Worker:
 
     def source_status(self) -> dict[str, Any]:
         return self._source().status()
+
+    def access_policy_overrides(self) -> dict[str, Any]:
+        raw = load_json(self.access_policy_path, {})
+        allowed_keys = {"allow_ips", "deny_ips", "allow_countries", "deny_countries"}
+        return {k: v for k, v in raw.items() if k in allowed_keys}
+
+    def access_policy(self) -> AccessPolicy:
+        overrides = self.access_policy_overrides()
+        if not overrides:
+            return self.base_access_policy
+        try:
+            return self.base_access_policy.with_overrides(overrides)
+        except ValueError:
+            LOG.warning("Ignoring invalid saved access policy overrides")
+            return self.base_access_policy
+
+    def update_access_policy(
+        self,
+        patch: dict[str, Any],
+        *,
+        peer_ip: str,
+        headers: dict[str, str],
+    ) -> dict[str, Any]:
+        allowed_keys = {"allow_ips", "deny_ips", "allow_countries", "deny_countries"}
+        unknown = set(patch) - allowed_keys
+        if unknown:
+            raise ValueError(f"unknown access policy keys: {', '.join(sorted(unknown))}")
+        with self._pending:
+            updated = self.access_policy_overrides()
+            for key, value in patch.items():
+                if value is None:
+                    updated.pop(key, None)
+                else:
+                    updated[key] = value
+            candidate = self.base_access_policy.with_overrides(updated)
+            decision = candidate.evaluate(peer_ip, headers)
+            if not decision.allowed:
+                raise ValueError(
+                    "This access policy would block your current connection "
+                    f"({decision.client_ip or 'unknown IP'}). Add your IP or country first."
+                )
+            normalized: dict[str, Any] = {}
+            candidate_dict = candidate.to_dict()
+            for key in updated:
+                normalized[key] = candidate_dict[key]
+            atomic_json(self.access_policy_path, normalized)
+            return candidate_dict
 
     def set_source(self, body: dict[str, Any]) -> dict[str, Any]:
         mode = body.get("mode")
@@ -2042,12 +2092,21 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--force-sync", action="store_true")
     parser.add_argument("--healthcheck", action="store_true")
+    parser.add_argument("--render-nginx-access", action="store_true")
     args = parser.parse_args(list(argv) if argv is not None else None)
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(message)s",
     )
     config = Config.from_environment()
+    if args.render_nginx_access:
+        base_policy = AccessPolicy.from_environment()
+        saved = load_json(config.state_dir / "access-policy.json", {})
+        allowed_keys = {"allow_ips", "deny_ips", "allow_countries", "deny_countries"}
+        overrides = {k: v for k, v in saved.items() if k in allowed_keys}
+        policy = base_policy.with_overrides(overrides) if overrides else base_policy
+        sys.stdout.write(render_nginx_access_conf(policy))
+        return 0
     config.validate()
     if args.healthcheck:
         return healthcheck(config)
