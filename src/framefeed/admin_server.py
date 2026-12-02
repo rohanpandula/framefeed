@@ -197,8 +197,41 @@ class _AdminHandler(BaseHTTPRequestHandler):
             raise ValueError("expected JSON object")
         return value
 
+    def _headers_dict(self) -> dict[str, str]:
+        return {key: value for key, value in self.headers.items()}
+
+    def _access_allowed(self) -> bool:
+        policy = self.worker.access_policy()
+        return policy.evaluate(self._peer_ip(), self._headers_dict()).allowed
+
+    def _is_trusted_internal_checker(self) -> bool:
+        try:
+            peer = ipaddress.ip_address(self._peer_ip())
+        except ValueError:
+            return False
+        if peer.is_loopback:
+            return True
+        policy = self.worker.access_policy()
+        return any(peer in network for network in policy.trusted_proxies)
+
+    def _handle_access_check(self) -> None:
+        if not self._is_trusted_internal_checker():
+            self._send_error_json("not found", 404)
+            return
+        decision = self.worker.access_policy().evaluate(self._peer_ip(), self._headers_dict())
+        self.send_response(204 if decision.allowed else 403)
+        self.send_header("Content-Length", "0")
+        self._send_private_headers()
+        self.end_headers()
+
     def do_GET(self) -> None:
         path = self.path.split("?")[0]
+        if path == "/admin/api/access-check":
+            self._handle_access_check()
+            return
+        if not self._access_allowed():
+            self._send_error_json("not found", 404)
+            return
         if path == "/admin/" or path == "/admin":
             self._send_html(_SPA_HTML)
             return
@@ -224,6 +257,9 @@ class _AdminHandler(BaseHTTPRequestHandler):
 
     def _handle_write(self) -> None:
         path = self.path.split("?")[0]
+        if not self._access_allowed():
+            self._send_error_json("not found", 404)
+            return
         if not self._same_origin():
             self._send_error_json("origin is not allowed", 403)
             return
@@ -298,6 +334,7 @@ class _AdminHandler(BaseHTTPRequestHandler):
                 },
                 "config": config_public(config),
                 "source": worker.source_status(),
+                "access": worker.access_policy().to_dict(),
                 "frame_url": "/admin/api/frame",
                 "display": display_health(config.state_dir, state, time.time()),
             })
@@ -305,6 +342,17 @@ class _AdminHandler(BaseHTTPRequestHandler):
             self._send_json({"schema": CONFIG_SCHEMA, **worker.override_settings()})
         elif path == "/admin/api/source":
             self._send_json(worker.source_status())
+        elif path == "/admin/api/access":
+            policy = worker.access_policy()
+            decision = policy.evaluate(self._peer_ip(), self._headers_dict())
+            self._send_json(
+                {
+                    **policy.to_dict(),
+                    "base": worker.base_access_policy.to_dict(),
+                    "overrides": worker.access_policy_overrides(),
+                    "caller": {"ip": decision.client_ip, "country": decision.country},
+                }
+            )
         elif path == "/admin/api/crop":
             self._send_json(crop_targets(worker))
         elif path.startswith("/admin/api/crop/image/"):
@@ -326,6 +374,7 @@ class _AdminHandler(BaseHTTPRequestHandler):
             ("PATCH", "/admin/api/config"),
             ("POST", "/admin/api/config"),
             ("PUT", "/admin/api/source"),
+            ("PUT", "/admin/api/access"),
         }:
             if self.headers.get_content_type() != "application/json":
                 self._send_error_json("expected application/json", 415)
@@ -334,6 +383,13 @@ class _AdminHandler(BaseHTTPRequestHandler):
                 body = self._read_json_body()
                 if path == "/admin/api/source":
                     result = worker.set_source(body)
+                elif path == "/admin/api/access":
+                    result = {
+                        "ok": True,
+                        "access": worker.update_access_policy(
+                            body, peer_ip=self._peer_ip(), headers=self._headers_dict()
+                        ),
+                    }
                 else:
                     result = {"ok": True, "values": worker.update_overrides(body)}
             except (ValueError, TypeError) as exc:
@@ -443,6 +499,22 @@ def _openapi() -> dict[str, Any]:
                     },
                 ),
             },
+            "/access": {
+                "get": operation("Read IP/CIDR and country allowlist/blocklist rules"),
+                "put": operation(
+                    "Update IP/CIDR and country allowlist/blocklist rules (with lockout guard)",
+                    schema={
+                        "type": "object",
+                        "properties": {
+                            "allow_ips": {"type": ["array", "string", "null"]},
+                            "deny_ips": {"type": ["array", "string", "null"]},
+                            "allow_countries": {"type": ["array", "string", "null"]},
+                            "deny_countries": {"type": ["array", "string", "null"]},
+                        },
+                        "additionalProperties": False,
+                    },
+                ),
+            },
             "/frame": {"get": operation("Download the currently rendered JPEG")},
             "/ops/scan": {"post": operation("Queue a photo scan", "202")},
             "/ops/sync": {
@@ -463,7 +535,13 @@ def build_handler(worker: Worker) -> type[BaseHTTPRequestHandler]:
 def start_admin_server(worker: Worker) -> threading.Thread | None:
     config = worker.config
     password = _read_admin_password(config)
-    if not password and not _read_api_token() and not config.admin_lan_bypass:
+    has_access_policy = worker.access_policy().is_active
+    if (
+        not password
+        and not _read_api_token()
+        and not config.admin_lan_bypass
+        and not has_access_policy
+    ):
         LOG.info("Admin server disabled: no admin credentials configured")
         return None
     port = config.admin_port

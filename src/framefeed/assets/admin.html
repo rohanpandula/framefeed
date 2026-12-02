@@ -238,6 +238,32 @@ header h1 span{color:var(--primary)}
         </div>
       </fieldset>
     </form>
+    <form id="access-form" class="settings-group" autocomplete="off">
+      <h3>Remote access control (IP &amp; country)</h3>
+      <p class="source-status" id="access-status">Loading access policy…</p>
+      <fieldset class="source-fields" id="access-fields" disabled>
+        <div class="field">
+          <label for="access-allow-ips">Allow IPs / CIDRs</label>
+          <div class="control"><input id="access-allow-ips" type="text" placeholder="10.0.0.0/24, 198.51.100.42/32" spellcheck="false"></div>
+        </div>
+        <div class="field">
+          <label for="access-deny-ips">Deny IPs / CIDRs</label>
+          <div class="control"><input id="access-deny-ips" type="text" placeholder="203.0.113.0/24" spellcheck="false"></div>
+        </div>
+        <div class="field">
+          <label for="access-allow-countries">Allow countries</label>
+          <div class="control"><input id="access-allow-countries" type="text" placeholder="US, CA" spellcheck="false"></div>
+        </div>
+        <div class="field">
+          <label for="access-deny-countries">Deny countries</label>
+          <div class="control"><input id="access-deny-countries" type="text" placeholder="RU, KP" spellcheck="false"></div>
+        </div>
+        <div class="source-actions">
+          <button class="btn-commit" id="btn-save-access" type="submit" disabled>Save access rules</button>
+          <span class="commit-msg" id="access-message" role="status"></span>
+        </div>
+      </fieldset>
+    </form>
     <p class="source-status" id="settings-status" role="status">Loading settings…</p>
     <form id="settings-form"></form>
     <div class="commit-bar" id="commit-bar" style="display:none">
@@ -254,7 +280,7 @@ header h1 span{color:var(--primary)}
 var $=function(s){return document.querySelector(s)};
 var $$=function(s){return document.querySelectorAll(s)};
 var state={schema:[],values:{},dirty:false,saving:false,loading:false,source:null,
-  sourceDirty:false,sourceBusy:false};
+  sourceDirty:false,sourceBusy:false,accessLoaded:false,accessDirty:false,accessBusy:false};
 var pollTimer=null;
 
 function api(method,path,body){
@@ -565,11 +591,29 @@ function startPolling(){
   pollTimer=setInterval(poll,30000);
 }
 
+function loadAccessPolicy(){
+  api("GET","/admin/api/access").then(function(a){
+    state.accessLoaded=true;
+    $("#access-allow-ips").value=(a.allow_ips||[]).join(", ");
+    $("#access-deny-ips").value=(a.deny_ips||[]).join(", ");
+    $("#access-allow-countries").value=(a.allow_countries||[]).join(", ");
+    $("#access-deny-countries").value=(a.deny_countries||[]).join(", ");
+    var caller=a.caller||{};
+    var seen=caller.ip?("Your connection: "+caller.ip+(caller.country?" ("+caller.country+")":"")):"";
+    $("#access-status").textContent=(a.active?"Policy active. ":"No IP or country restrictions active. ")+seen;
+    $("#access-fields").disabled=false;
+    $("#btn-save-access").disabled=!state.accessDirty||state.accessBusy;
+  }).catch(function(){
+    $("#access-status").textContent="Could not load access policy.";
+  });
+}
+
 function poll(){
   api("GET","/admin/api/status").then(function(d){
     if(!d.authenticated){showLogin();return}
     updateStatus(d);
     if(!state.sourceDirty&&!state.sourceBusy)renderSource(d.source);
+    if(!state.accessLoaded&&!state.accessDirty&&!state.accessBusy)loadAccessPolicy();
     if(!state.schema.length){loadSettings()}
     else if(!state.dirty&&!state.saving&&state.schema.some(function(f){
       return d.config[f.key]!==state.values[f.key];
@@ -633,6 +677,36 @@ $("#source-form").addEventListener("submit",function(e){
     state.sourceBusy=false;
     updateSourceFields();
     feedback("source-message",err.message||"Could not save the photo source.","error");
+  });
+});
+
+$("#access-form").addEventListener("input",function(){
+  state.accessDirty=true;
+  feedback("access-message","");
+  $("#btn-save-access").disabled=state.accessBusy;
+});
+
+$("#access-form").addEventListener("submit",function(e){
+  e.preventDefault();
+  if(state.accessBusy||!state.accessDirty)return;
+  state.accessBusy=true;
+  $("#access-fields").disabled=true;
+  feedback("access-message","Saving…");
+  api("PUT","/admin/api/access",{
+    allow_ips:$("#access-allow-ips").value,
+    deny_ips:$("#access-deny-ips").value,
+    allow_countries:$("#access-allow-countries").value,
+    deny_countries:$("#access-deny-countries").value
+  }).then(function(){
+    state.accessDirty=false;
+    state.accessBusy=false;
+    loadAccessPolicy();
+    feedback("access-message","Access rules saved.","ok");
+  }).catch(function(err){
+    state.accessBusy=false;
+    $("#access-fields").disabled=false;
+    $("#btn-save-access").disabled=false;
+    feedback("access-message",err.message||"Could not save access rules.","error");
   });
 });
 

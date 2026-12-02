@@ -169,13 +169,17 @@ See [`.env.example`](.env.example) for the complete list and [the architecture g
 | `FRAME_DIPTYCH_BIRTH_DATE` | *(empty)* | Optional private `YYYY-MM-DD` date for age captions & then-and-now |
 | `FRAME_DIPTYCH_AGE_CAPTIONS`, `FRAME_THEN_AND_NOW_ENABLED` | `1`, `1` | Toggle age captions or then-and-now pairs independently when a birth date is set |
 | `ADMIN_PORT`, `ADMIN_SECURE_COOKIE` | `9120`, `0` | Admin HTTP port (bound to `127.0.0.1` in `compose.yaml`) and `Secure` cookie flag |
+| `ACCESS_ALLOW_IPS`, `ACCESS_DENY_IPS` | *(empty)* | Optional comma-separated IP/CIDR allowlist and blocklist (returns `404` on block) |
+| `ACCESS_ALLOW_COUNTRIES`, `ACCESS_DENY_COUNTRIES` | *(empty)* | Optional comma-separated 2-letter ISO country codes (e.g. `US,CA`) |
+| `ACCESS_TRUSTED_PROXIES`, `ACCESS_IP_HEADER`, `ACCESS_COUNTRY_HEADER` | *(empty)*, `CF-Connecting-IP`, `CF-IPCountry` | Proxy CIDRs trusted to supply forwarded client IP and country headers |
 
 ---
 
 ## Privacy & Security
 
-- Treat the `/<secret>/` frame URL like a password—anyone with it can view the currently rendered slide.
-- If exposing a frame or `/admin/` beyond your LAN, place it behind a private network (WireGuard/Tailscale) or an authenticated HTTPS reverse proxy.
+- **LAN-only or remote hosting:** Keep FrameFeed entirely inside your home network with zero ports forwarded, or expose the read-only web container behind HTTPS (Cloudflare Tunnel, reverse proxy, or WireGuard/Tailscale) for parents and grandparents.
+- **IP & country allowlist / blocklist:** For remote deployments, restrict frame and admin access to approved home CIDRs or ISO countries (`ACCESS_ALLOW_IPS`, `ACCESS_DENY_IPS`, `ACCESS_ALLOW_COUNTRIES`, `ACCESS_DENY_COUNTRIES`)—denied callers receive a stealth `404`. Forwarded IP/country headers are **only** trusted from `ACCESS_TRUSTED_PROXIES` to prevent header spoofing, and edits in `/admin/` include a self-lockout guard. Enforce the exact same rules on static `/<secret>/...` routes via Nginx `auth_request` (`GET /admin/api/access-check`) or generate a native zero-hop Nginx config with `framefeed --render-nginx-access`.
+- Treat the `/<secret>/` frame URL like a password—anyone with it can view the currently rendered slide. Rotating `secrets/frame_path` purges the previous path on the next scan.
 - Back up `.env`, `secrets/`, and `data/state/` privately; keep originals and ML caches out of public repos and outside the web root.
 - Read [SECURITY.md](SECURITY.md) for the threat model and reporting guidance.
 
