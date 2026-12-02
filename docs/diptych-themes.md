@@ -1,9 +1,19 @@
 # Diptych theme indexing
 
-[Set up the optional theme index](../README.md#match-subjects-and-settings-with-clip)
-with the Immich `ViT-B-32__openai` visual model. The CPU configuration works on
-Linux x86-64 or ARM64 Docker hosts. The indexer can use an Intel GPU on supported
-x86-64 Linux hosts, including Unraid.
+[Set up the optional theme index](../README.md#theme-matched-diptychs--then-and-now-clip--siglip-2-via-openvino)
+with any OpenCLIP / SigLIP 2 ONNX visual encoder exported in Immich format
+(`model.onnx` + `preprocess_cfg.json`). Recommended models:
+
+- **`ViT-B-16-SigLIP2-256__webli`** (~370 MB) — best CPU-friendly default (5× finer spatial grid than legacy `ViT-B-32__openai`).
+- **`ViT-SO400M-16-SigLIP2-384__webli`** (~1.6 GB) — highest visual matching quality when using an Intel GPU or reusing an existing Immich cache (`24×24` patches).
+- **`ViT-B-32__openai`** (~352 MB) — supported legacy fallback.
+
+The indexer automatically honors `size`, `mean`, `std`, `interpolation`, and
+`resize_mode` (`squash` / `shortest` / `longest`) from `preprocess_cfg.json`,
+rebuilds `diptych-themes.npz` cleanly whenever you swap models, and caches compiled
+OpenVINO GPU graphs in `data/state/diptych-cache/ov-cache`. The CPU configuration
+works on Linux x86-64 or ARM64 Docker hosts, and Intel GPUs are supported on
+x86-64 Linux hosts including Unraid.
 
 ## Use an Intel GPU
 

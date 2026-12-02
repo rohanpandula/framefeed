@@ -18,16 +18,30 @@ class ThemeIndex:
         self.path = path
         self.stamp: int | None = None
         self.rotation: int | None = None
+        self.model_signature: str | None = None
         self.vectors: dict[str, np.ndarray] = {}
 
-    def load(self, rotation: int) -> dict[str, np.ndarray]:
+    def load(
+        self, rotation: int, *, model_signature: str | None = None
+    ) -> dict[str, np.ndarray]:
         try:
             stamp = self.path.stat().st_mtime_ns
             if stamp != self.stamp:
                 with np.load(self.path, allow_pickle=False) as data:
                     self.rotation = int(data["rotation"])
-                    self.vectors = dict(zip(data["keys"], data["vectors"], strict=True))
+                    raw_sig = data.get("model_signature")
+                    self.model_signature = str(raw_sig.item()) if raw_sig is not None else ""
+                    keys = data["keys"]
+                    vectors = data["vectors"]
+                    if vectors.ndim != 2 and len(keys) > 0:
+                        self.vectors = {}
+                    else:
+                        self.vectors = dict(zip(keys, vectors, strict=True))
                 self.stamp = stamp
         except (OSError, ValueError, KeyError):
             return {}
-        return self.vectors if self.rotation == rotation else {}
+        if self.rotation != rotation:
+            return {}
+        if model_signature is not None and self.model_signature != model_signature:
+            return {}
+        return self.vectors
