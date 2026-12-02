@@ -34,7 +34,7 @@ from urllib.parse import unquote, urlparse
 import cv2
 import numpy as np
 import requests
-from PIL import Image, ImageFilter, ImageOps
+from PIL import ExifTags, Image, ImageFilter, ImageOps
 from pillow_heif import register_heif_opener
 
 from framefeed import crop_v2
@@ -63,6 +63,8 @@ DEFAULT_RECENCY_BOOST = 6.0
 DEFAULT_RECENCY_DECAY_DAYS = 21.0
 DEFAULT_REPEAT_WINDOW = 24
 MAX_REPEAT_WINDOW = 1000
+MAX_FEATURED_QUEUE = 12
+BULK_IMPORT_MIN_PHOTOS = 50
 
 
 def utc_now() -> float:
@@ -141,7 +143,7 @@ class Config:
     face_model_path: Path = Path("/app/models/face_detection_yunet_2023mar.onnx")
     face_analysis_url: str = ""
     face_model: str = "buffalo_l"
-    face_min_score: float = 0.30
+    face_min_score: float = 0.60
     face_margin_ratio: float = 0.75
     min_crop_retained_fraction: float = 0.0
     min_face_retained_fraction: float = 0.0
@@ -193,7 +195,7 @@ class Config:
             ),
             face_analysis_url=os.getenv("FACE_ANALYSIS_URL", "").strip(),
             face_model=os.getenv("FACE_MODEL", "buffalo_l").strip(),
-            face_min_score=float(os.getenv("FACE_MIN_SCORE", "0.30")),
+            face_min_score=float(os.getenv("FACE_MIN_SCORE", "0.60")),
             face_margin_ratio=float(os.getenv("FACE_MARGIN_RATIO", "0.75")),
             min_crop_retained_fraction=float(os.getenv("MIN_CROP_RETAINED_FRACTION", "0.0")),
             min_face_retained_fraction=float(os.getenv("MIN_FACE_CROP_RETAINED_FRACTION", "0.0")),
@@ -847,6 +849,54 @@ def add_shared_album_dates(inventory: list[dict[str, Any]], manifest_path: Path)
             item["date_created"] = timestamp
 
 
+def exif_capture_timestamp(path: Path) -> float | None:
+    try:
+        with Image.open(path) as image:
+            exif = image.getexif()
+            exif_ifd = exif.get_ifd(ExifTags.IFD.Exif)
+            raw = (
+                exif_ifd.get(ExifTags.Base.DateTimeOriginal)
+                or exif_ifd.get(ExifTags.Base.DateTimeDigitized)
+                or exif.get(ExifTags.Base.DateTime)
+            )
+    except (OSError, ValueError, SyntaxError, TypeError, Image.DecompressionBombError):
+        return None
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    for fmt in ("%Y:%m:%d %H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(cleaned[:19], fmt).replace(tzinfo=UTC).timestamp()
+        except ValueError:
+            continue
+    return None
+
+
+def add_exif_capture_dates(
+    inventory: list[dict[str, Any]],
+    cache: dict[tuple[str, float], float | None] | None = None,
+) -> None:
+    active_keys: set[tuple[str, float]] = set()
+    for item in inventory:
+        if item.get("date_created"):
+            continue
+        key = (item["id"], float(item.get("mtime") or 0))
+        active_keys.add(key)
+        if cache is not None and key in cache:
+            timestamp = cache[key]
+        else:
+            path = item.get("path")
+            timestamp = exif_capture_timestamp(path) if isinstance(path, Path) else None
+            if cache is not None:
+                cache[key] = timestamp
+        if timestamp is not None:
+            item["date_created"] = timestamp
+    if cache is not None and len(cache) > len(active_keys) + 256:
+        for stale in list(cache):
+            if stale not in active_keys:
+                del cache[stale]
+
+
 def update_inventory_state(
     state: dict[str, Any], inventory: list[dict[str, Any]], now: float, hold_seconds: int
 ) -> dict[str, Any]:
@@ -861,13 +911,52 @@ def update_inventory_state(
         if stale_id not in current_ids and now - float(seen[stale_id]) > 90 * 86400:
             del seen[stale_id]
 
+    featured = state.get("featured") or {}
+    featured_id = str(featured.get("id") or "")
+    featured_active = featured_id in current_ids and float(featured.get("until") or 0) > now
+    active_id = featured_id if featured_active else ""
+    queue = list(
+        dict.fromkeys(
+            str(item_id)
+            for item_id in (state.get("featured_queue") or [])
+            if str(item_id) in current_ids and str(item_id) != active_id
+        )
+    )
+
+    is_bulk_import = is_bootstrap or (
+        len(new_items) >= BULK_IMPORT_MIN_PHOTOS and len(new_items) * 2 >= len(inventory)
+    )
     if new_items:
-        newest = max(new_items, key=lambda item: (item["mtime"], item["id"]))
+        if is_bulk_import:
+            state["recency_baseline_cutoff"] = now
+            newest = max(new_items, key=lambda item: (item["mtime"], item["id"]))
+            state["featured"] = {
+                "id": newest["id"],
+                "until": now + hold_seconds,
+                "bootstrap": is_bootstrap,
+            }
+            featured_active = True
+            queue = []
+        else:
+            ordered = sorted(new_items, key=lambda item: (item["mtime"], item["id"]))
+            for item in ordered[-MAX_FEATURED_QUEUE:]:
+                item_id = item["id"]
+                if item_id != active_id and item_id not in queue:
+                    queue.append(item_id)
+            queue = queue[-MAX_FEATURED_QUEUE:]
+
+    if not featured_active and queue:
+        next_id = queue.pop(0)
         state["featured"] = {
-            "id": newest["id"],
+            "id": next_id,
             "until": now + hold_seconds,
-            "bootstrap": is_bootstrap,
+            "bootstrap": False,
         }
+
+    if queue:
+        state["featured_queue"] = queue
+    else:
+        state.pop("featured_queue", None)
     return state
 
 
@@ -1431,6 +1520,7 @@ class Worker:
         self.analysis_version = analysis_version(self.config)
         self.analysis_cache = load_analysis_jsonl(self.analysis_path, self.analysis_version)
         self.diptych_picker = DiptychPicker.from_environment(config.state_dir)
+        self._capture_dates: dict[tuple[str, float], float | None] = {}
         self.state = load_json(self.state_path, {})
         self.secret = read_secret(config.frame_secret_file)
         self.public_dir = config.site_root / self.secret
@@ -1683,6 +1773,7 @@ class Worker:
                 inventory = [item for item in inventory if item["relative"] not in mirrored]
         else:
             add_shared_album_dates(inventory, source.manifest_path)
+        add_exif_capture_dates(inventory, self._capture_dates)
         update_inventory_state(self.state, inventory, now, self.config.new_photo_hold_seconds)
         if not float(self.state.get("recency_baseline_cutoff") or 0):
             self.state["recency_baseline_cutoff"] = max(

@@ -77,10 +77,14 @@ updates automatically.
 ## Photo sources and rotation
 
 **Local folder.** FrameFeed scans the folder and its subfolders. It records the
-first time it sees each file, so adding an old photo can still give it a new-photo
-spotlight. The default spotlight lasts 65 minutes. The regular rotation uses
-one-hour slots, favors recent additions, and avoids the last 24 primary picks
-when there are enough photos. The selection stays stable within a slot.
+first time it sees each file and falls back to EXIF `DateTimeOriginal` for recency
+weighting when no Shared Album manifest is present, so existing archives weight
+recent captures higher while adding an old photo still gives it a fresh boost.
+Multi-photo upload drops enter a bounded spotlight queue (up to 12 new photos) so
+each arrival gets its own solo turn before regular rotation resumes. The default
+spotlight lasts 65 minutes, and regular rotation uses one-hour slots while
+avoiding the last 24 primary picks when there are enough photos. The selection
+stays stable within a slot.
 
 **Apple Shared Album.** Turn on **Public Website** for the album in Apple Photos,
 then put the resulting `icloud.com/sharedalbum` URL in

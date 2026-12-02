@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import math
 from datetime import UTC, datetime
 from typing import Any
 
@@ -15,7 +17,9 @@ RECENT_DAYS = 60
 MIN_GAP_DAYS = 90
 MIN_SIMILARITY = 0.70
 INTERVAL_SLOTS = 12
-FEATURE_HISTORY = 16
+FEATURE_HISTORY = 96
+SHORTLIST_SIZE = 96
+TOP_POOL = 12
 
 Photo = dict[str, Any]
 Pair = tuple[Photo, Photo]
@@ -112,7 +116,7 @@ def choose_then_and_now(
     if not len(rows):
         return None
     scores = similarities[rows, columns]
-    shortlist = np.argsort(scores, kind="stable")[-48:][::-1]
+    shortlist = np.argsort(scores, kind="stable")[-SHORTLIST_SIZE:][::-1]
     ranked = []
     for index in shortlist:
         early = early_items[rows[index]][0]
@@ -129,8 +133,24 @@ def choose_then_and_now(
         ranked.append((score, early["id"], recent["id"], early, recent))
     if not ranked:
         return None
-    match = min(ranked)
+    ranked.sort()
+    pool = ranked[:TOP_POOL]
+    match = min(
+        pool,
+        key=lambda row: (
+            _slot_priority(slot, row[1], row[2], weight=max(0.05, 1.0 - row[0])),
+            row[1],
+            row[2],
+        ),
+    )
     return match[3], match[4]
+
+
+def _slot_priority(slot: int, early_id: str, recent_id: str, *, weight: float) -> float:
+    payload = f"framefeed-then-and-now:{slot}:{early_id}:{recent_id}".encode()
+    digest = hashlib.sha256(payload).digest()
+    uniform = (int.from_bytes(digest[:8], "big") + 1) / (2**64 + 1)
+    return -math.log(uniform) / weight
 
 
 def record_then_and_now(state: dict[str, Any], pair: Pair, slot: int) -> None:

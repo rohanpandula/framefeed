@@ -8,12 +8,24 @@ import pytest
 from PIL import ExifTags, Image, ImageDraw
 
 from framefeed.age_captions import age_caption
-from framefeed.app import Config, Worker, image_inventory, render_analyzed_photo
+from framefeed.app import (
+    MAX_FEATURED_QUEUE,
+    Config,
+    Worker,
+    add_exif_capture_dates,
+    choose_photo,
+    effective_recency_age_days,
+    image_inventory,
+    recency_weight,
+    render_analyzed_photo,
+    update_inventory_state,
+)
 from framefeed.diptych import DiptychPicker, render_diptych
 from framefeed.frameops import display_health, normalize_crop
 from framefeed.kiosk import KIOSK_VERSION, kiosk_html
 from framefeed.layout_balance import HISTORY_KEY, WINDOW, pairing_allowed, record_rotation_layout
-from framefeed.theme import INDEX_DIR, INDEX_NAME, theme_key
+from framefeed.theme import INDEX_DIR, INDEX_NAME, ThemeIndex, theme_key
+from framefeed.then_and_now import FEATURE_HISTORY, choose_then_and_now, record_then_and_now
 
 
 def _save_photo(path, size, color, captured, mark=None):
@@ -225,3 +237,129 @@ def test_pairing_allowed_preserves_current_slot_layout():
     assert pairing_allowed(state, 5, "new") is False
     record_rotation_layout(state, 5, "rotation")
     assert state[HISTORY_KEY] == [{"slot": 5, "paired": True}]
+
+
+def test_upload_batch_queues_all_new_photos_up_to_cap():
+    inventory = [{"id": "base", "mtime": 1.0}]
+    state: dict = {}
+    update_inventory_state(state, inventory, now=100.0, hold_seconds=300)
+    assert state["featured"]["id"] == "base"
+    assert "featured_queue" not in state
+
+    # A 4-photo upload drop after the initial hold expires features all 4 in order.
+    batch = [{"id": f"new-{i}", "mtime": 200.0 + i} for i in range(4)]
+    inventory.extend(batch)
+    update_inventory_state(state, inventory, now=500.0, hold_seconds=300)
+    seen_order = []
+    for step in range(4):
+        now = 500.0 + step * 300.0
+        update_inventory_state(state, inventory, now=now, hold_seconds=300)
+        chosen, mode = choose_photo(inventory, state, now=now + 10.0, rotation_seconds=300)
+        assert mode == "new"
+        seen_order.append(chosen["id"])
+    assert seen_order == ["new-0", "new-1", "new-2", "new-3"]
+    assert "featured_queue" not in state
+
+    # A 20-photo drop is bounded to MAX_FEATURED_QUEUE newest items.
+    big_drop = [{"id": f"drop-{i:02d}", "mtime": 3000.0 + i} for i in range(20)]
+    inventory.extend(big_drop)
+    update_inventory_state(state, inventory, now=5000.0, hold_seconds=300)
+    assert state["featured"]["id"] == f"drop-{20 - MAX_FEATURED_QUEUE:02d}"
+    assert len(state["featured_queue"]) == MAX_FEATURED_QUEUE - 1
+
+
+def test_bulk_library_import_advances_baseline_and_uses_exif_recency(tmp_path):
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    _save_photo(photos / "old.jpg", (200, 150), "navy", "2025:01:01")
+    _save_photo(photos / "recent.jpg", (200, 150), "teal", "2025:06:28")
+    inventory = image_inventory(photos)
+    cache: dict = {}
+    add_exif_capture_dates(inventory, cache)
+    by_name = {item["path"].stem: item for item in inventory}
+    assert by_name["recent"]["date_created"] > by_name["old"]["date_created"]
+
+    now = datetime(2025, 7, 1, tzinfo=UTC).timestamp()
+    state = {
+        "seen": {item["id"]: now - 3600 for item in inventory},
+        "recency_baseline_cutoff": now - 3600,
+    }
+    old_age = effective_recency_age_days(by_name["old"], state, now)
+    recent_age = effective_recency_age_days(by_name["recent"], state, now)
+    assert old_age > 170
+    assert recent_age < 5
+    assert recency_weight(recent_age) > 5 * recency_weight(old_age)
+
+    # Connecting a large archive after a 1-photo setup advances recency_baseline_cutoff.
+    bulk_state: dict = {"seen": {"setup-test": 100.0}, "recency_baseline_cutoff": 100.0}
+    bulk_inv = [{"id": "setup-test", "mtime": 1.0}] + [
+        {"id": f"archive-{i}", "mtime": 10.0 + i} for i in range(60)
+    ]
+    update_inventory_state(bulk_state, bulk_inv, now=10_000.0, hold_seconds=300)
+    assert bulk_state["recency_baseline_cutoff"] == 10_000.0
+    assert "featured_queue" not in bulk_state
+
+
+def test_then_and_now_rotates_variety_and_tracks_long_history(tmp_path):
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    for i in range(5):
+        _save_photo(
+            photos / f"early_{i}.jpg",
+            (300, 400),
+            (20 * i, 40, 120),
+            "2020:01:15",
+            (15 + i * 10, 20, 140, 220),
+        )
+        _save_photo(
+            photos / f"recent_{i}.jpg",
+            (300, 400),
+            (20 * i, 40, 120),
+            "2020:11:20",
+            (150, 90 + i * 15, 280, 340),
+        )
+    inventory = image_inventory(photos)
+    index = tmp_path / INDEX_DIR / INDEX_NAME
+    index.parent.mkdir(parents=True)
+    np.savez(
+        index,
+        keys=[theme_key(item["relative"], item["mtime"]) for item in inventory],
+        vectors=[(1.0, 0.0) for _ in inventory],
+        rotation=0,
+    )
+    picker = DiptychPicker(date(2020, 1, 1), ThemeIndex(index))
+    now = datetime(2020, 12, 1, tzinfo=UTC).timestamp()
+    state: dict = {}
+    chosen_pairs = set()
+    for step in range(4):
+        slot = 100 + step * 12
+        pair = choose_then_and_now(
+            picker,
+            inventory,
+            state,
+            {},
+            rotation=0,
+            now=now,
+            slot=slot,
+            mode="rotation",
+            repeat_window=0,
+        )
+        assert pair is not None
+        # Deterministic within the same slot before recording.
+        again = choose_then_and_now(
+            picker,
+            inventory,
+            state,
+            {},
+            rotation=0,
+            now=now,
+            slot=slot,
+            mode="rotation",
+            repeat_window=0,
+        )
+        assert again == pair
+        chosen_pairs.add((pair[0]["id"], pair[1]["id"]))
+        record_then_and_now(state, pair, slot)
+    assert len(chosen_pairs) == 4
+    assert FEATURE_HISTORY >= 96
+
