@@ -53,9 +53,12 @@ and enter your frame URL. A portrait preset and the complete workflow are in
 
 ### 1080p LCD or Android frame
 
-Set the output size to the physical screen and configure your kiosk browser to
-reload the frame URL periodically. A five-minute rotation works well for an LCD.
-For a `1920 × 1080` screen, edit `.env`.
+Set the output size to the physical screen and point your kiosk browser at
+`/<your-secret>/kiosk.html`. The kiosk page polls `current.json` every 30 seconds,
+preloads each new slide without flashing, checks in from Android WebViews when the
+admin API is enabled, and automatically reloads itself when a newer kiosk frontend
+bundle is deployed. A five-minute rotation works well for an LCD. For a
+`1920 × 1080` screen, edit `.env`.
 
 ```dotenv
 FRAME_WIDTH=1920
@@ -68,7 +71,8 @@ FRAME_TRIM_WHITE_MATTE=1
 ```
 
 Run `docker compose up -d` to apply the new settings. The worker picks slides on
-its scan cycle. The display picks up each change at its next reload.
+its scan cycle, and the kiosk viewer picks up both new slides and frontend bundle
+updates automatically.
 
 ## Photo sources and rotation
 
@@ -91,11 +95,13 @@ setup, sync timing, and what happens when a photo is removed.
 | --- | --- |
 | **Face-aware crop** | The bundled YuNet model finds faces. FrameFeed fills the display when the crop keeps them in view. When a crop would cut too much, it shows the whole picture over a dim, blurred background. |
 | **White-border trim** | `FRAME_TRIM_WHITE_MATTE=1` removes narrow, even white margins already inside the photo. FrameFeed checks whether the result can safely fill the screen and leaves the original file intact. |
-| **Diptychs** | `FRAME_DIPTYCH_ENABLED=1` lets a landscape frame show a portrait or square primary photo alongside a second photo. It looks for a similar palette and complementary framing, skips near-duplicates, and uses the available space without stretching either photo. |
-| **Optional age preference** | Set `FRAME_DIPTYCH_BIRTH_DATE` to a private `YYYY-MM-DD` date in `.env`. EXIF capture dates give a small preference to photos taken at similar ages. A strong visual match can span months, and photos without a capture date can still be paired. |
+| **Diptychs** | `FRAME_DIPTYCH_ENABLED=1` lets a landscape frame pair portrait or square photos in regular rotation (capped at half of the last 12 regular slides so solo photos keep breathing). New uploads stay solo. |
+| **Age captions & then-and-now** | Set `FRAME_DIPTYCH_BIRTH_DATE` to a private `YYYY-MM-DD` date in `.env`. EXIF capture dates print understated age captions (completed weeks under one month, then half-month steps) and, when paired with the CLIP theme index, surface an occasional early-vs-recent comparison (~once per 12 slots). Disable individually with `FRAME_DIPTYCH_AGE_CAPTIONS=0` or `FRAME_THEN_AND_NOW_ENABLED=0`. |
+| **Optional control panel** | Configure `secrets/admin_password` (or `ADMIN_API_TOKEN_FILE` / `ADMIN_LAN_BYPASS`) to enable the built-in admin panel on `ADMIN_PORT` (`9120`), with live display check-in status, settings overrides, photo source switching, and per-photo manual crop save/reset. |
 
 The slideshow still picks the primary photo, including a new upload during its
-spotlight. Diptych matching only chooses its companion.
+spotlight. Diptych matching only chooses its companion during regular rotation,
+and then-and-now pairs count toward the 6-of-12 diptych cap.
 
 ### Match subjects and settings with CLIP
 
@@ -146,6 +152,8 @@ compares NVIDIA CUDA and Intel OpenVINO for that separate pipeline.
 | Folder scan and Shared Album sync | `300` and `900` seconds |
 | Face detector and safety margin | `yunet`, `0.75` |
 | Diptychs and white-border trim | Off |
+| Age captions and then-and-now | Enabled when `FRAME_DIPTYCH_BIRTH_DATE` is set |
+| Admin control panel | Disabled (until credentials or LAN bypass are configured) |
 
 See [`.env.example`](.env.example) for environment variables and
 [the architecture guide](docs/architecture.md) for state and rendering details.
@@ -182,5 +190,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or PR. Use public
 synthetic images when sharing a reproduction.
 
 FrameFeed is licensed under [Apache 2.0](LICENSE). The bundled YuNet model is
-MIT-licensed and attributed in [NOTICE](NOTICE). Optional models have their own
-upstream terms.
+MIT-licensed and the bundled Cormorant Garamond font is SIL OFL 1.1-licensed;
+both are attributed in [NOTICE](NOTICE). Optional models have their own upstream
+terms.
